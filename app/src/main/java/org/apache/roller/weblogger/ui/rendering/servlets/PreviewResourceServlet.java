@@ -135,9 +135,10 @@ public class PreviewResourceServlet extends HttpServlet {
                         .getMediaFileManager();
                 MediaFile mf = mmgr.getMediaFileByOriginalPath(weblog,
                         resourceRequest.getResourcePath());
-                resourceLastMod = mf.getLastModified();
-                resourceStream = mf.getInputStream();
-
+                if (mf != null) {
+                    resourceLastMod = mf.getLastModified();
+                    resourceStream = mf.getInputStream();
+                }
             } catch (Exception ex) {
                 // still not found? then we don't have it, 404.
                 log.debug("Unable to get resource", ex);
@@ -173,8 +174,10 @@ public class PreviewResourceServlet extends HttpServlet {
                 response.reset();
                 response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
             }
+        } finally {
+            if (resourceStream != null) {
+                resourceStream.close();
+            }
         }
-
     }
-
 }
