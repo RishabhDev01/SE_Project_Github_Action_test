@@ -88,66 +88,56 @@ public class MediaResourceServlet extends HttpServlet {
             return;
         }
 
-        long resourceLastMod;
-        InputStream resourceStream = null;
-        MediaFile mediaFile;
-
-        try {
-            mediaFile = mfMgr.getMediaFile(resourceRequest.getResourceId(),
-                    true);
-            resourceLastMod = mediaFile.getLastModified();
-
-        } catch (Exception ex) {
-            // still not found? then we don't have it, 404.
-            log.debug("Unable to get resource", ex);
+        MediaFile mediaFile = getMediaFile(mfMgr, resourceRequest);
+        if (mediaFile == null) {
             response.sendError(HttpServletResponse.SC_NOT_FOUND);
             return;
         }
 
-        // Respond with 304 Not Modified if it is not modified.
-        if (ModDateHeaderUtil.respondIfNotModified(request, response,
-                resourceLastMod, resourceRequest.getDeviceType())) {
+        if (isNotModified(request, response, mediaFile, resourceRequest)) {
             return;
-        } else {
-            // set last-modified date
-            ModDateHeaderUtil.setLastModifiedHeader(response, resourceLastMod,
-                    resourceRequest.getDeviceType());
         }
 
-        // set the content type based on whatever is in our web.xml mime defs
-        if (resourceRequest.isThumbnail()) {
-            response.setContentType("image/png");
-            try {
-                resourceStream = mediaFile.getThumbnailInputStream();
-            } catch (Exception e) {
-                if (log.isDebugEnabled()) {
-                    log.debug(
-                            "ERROR loading thumbnail for " + mediaFile.getId(),
-                            e);
-                } else {
-                    log.warn("ERROR loading thumbnail for " + mediaFile.getId());
-                }
-            }
-        }
+        serveMediaFile(response, mediaFile, resourceRequest);
+    }
 
-        if (resourceStream == null) {
-            response.setContentType(mediaFile.getContentType());
-            resourceStream = mediaFile.getInputStream();
-        }
-
-        OutputStream out;
+    private MediaFile getMediaFile(MediaFileManager mfMgr, WeblogMediaResourceRequest resourceRequest) {
         try {
-            // ok, lets serve up the file
+            return mfMgr.getMediaFile(resourceRequest.getResourceId(), true);
+        } catch (Exception ex) {
+            log.debug("Unable to get resource", ex);
+            return null;
+        }
+    }
+
+    private boolean isNotModified(HttpServletRequest request, HttpServletResponse response, MediaFile mediaFile, WeblogMediaResourceRequest resourceRequest) {
+        long resourceLastMod = mediaFile.getLastModified();
+        if (ModDateHeaderUtil.respondIfNotModified(request, response, resourceLastMod, resourceRequest.getDeviceType())) {
+            return true;
+        } else {
+            ModDateHeaderUtil.setLastModifiedHeader(response, resourceLastMod, resourceRequest.getDeviceType());
+        }
+        return false;
+    }
+
+    private void serveMediaFile(HttpServletResponse response, MediaFile mediaFile, WeblogMediaResourceRequest resourceRequest) throws IOException {
+        InputStream resourceStream = null;
+        try {
+            if (resourceRequest.isThumbnail()) {
+                response.setContentType("image/png");
+                resourceStream = mediaFile.getThumbnailInputStream();
+            } else {
+                response.setContentType(mediaFile.getContentType());
+                resourceStream = mediaFile.getInputStream();
+            }
+
+            OutputStream out = response.getOutputStream();
             byte[] buf = new byte[RollerConstants.EIGHT_KB_IN_BYTES];
             int length;
-            out = response.getOutputStream();
             while ((length = resourceStream.read(buf)) > 0) {
                 out.write(buf, 0, length);
             }
-
-            // close output stream
             out.close();
-
         } catch (Exception ex) {
             log.error("ERROR", ex);
             if (!response.isCommitted()) {
@@ -155,10 +145,9 @@ public class MediaResourceServlet extends HttpServlet {
                 response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
             }
         } finally {
-            // make sure stream to resource file is closed
-            resourceStream.close();
+            if (resourceStream != null) {
+                resourceStream.close();
+            }
         }
-
     }
-
 }
