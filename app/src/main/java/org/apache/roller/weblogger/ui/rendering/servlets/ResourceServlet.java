@@ -54,11 +54,8 @@ public class ResourceServlet extends HttpServlet {
 
     @Override
     public void init(ServletConfig config) throws ServletException {
-
         super.init(config);
-
         log.info("Initializing ResourceServlet");
-
         this.context = config.getServletContext();
     }
 
@@ -68,114 +65,127 @@ public class ResourceServlet extends HttpServlet {
     @Override
     public void doGet(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
-
-        Weblog weblog;
-        //String ctx = request.getContextPath();
-        //String servlet = request.getServletPath();
-        //String reqURI = request.getRequestURI();
-
-        WeblogResourceRequest resourceRequest;
         try {
-            // parse the incoming request and extract the relevant data
-            resourceRequest = new WeblogResourceRequest(request);
-
-            weblog = resourceRequest.getWeblog();
+            WeblogResourceRequest resourceRequest = new WeblogResourceRequest(request);
+            Weblog weblog = getWeblog(resourceRequest);
             if (weblog == null) {
-                throw new WebloggerException("unable to lookup weblog: "
-                        + resourceRequest.getWeblogHandle());
+                handleResourceNotFound(response);
+                return;
             }
 
+            log.debug("Resource requested [" + resourceRequest.getResourcePath() + "]");
+
+            Resource resource = getResource(resourceRequest, weblog);
+            if (resource == null) {
+                handleResourceNotFound(response);
+                return;
+            }
+
+            handleResourceResponse(request, response, resource);
         } catch (Exception e) {
-            // invalid resource request or weblog doesn't exist
-            if (!response.isCommitted()) {
-                response.reset();
-            }
-            log.debug("error creating weblog resource request", e);
-            response.sendError(HttpServletResponse.SC_NOT_FOUND);
-            return;
+            handleInternalServerError(response, e);
         }
+    }
 
-        log.debug("Resource requested [" + resourceRequest.getResourcePath()
-                + "]");
+    private Weblog getWeblog(WeblogResourceRequest resourceRequest) throws WebloggerException {
+        Weblog weblog = resourceRequest.getWeblog();
+        if (weblog == null) {
+            throw new WebloggerException("unable to lookup weblog: " + resourceRequest.getWeblogHandle());
+        }
+        return weblog;
+    }
 
-        long resourceLastMod = 0;
-        InputStream resourceStream = null;
-
+    private Resource getResource(WeblogResourceRequest resourceRequest, Weblog weblog) {
         // first see if resource comes from weblog's shared theme
-        try {
-            WeblogTheme weblogTheme = weblog.getTheme();
-            if (weblogTheme != null) {
-                ThemeResource resource = weblogTheme
-                        .getResource(resourceRequest.getResourcePath());
-                if (resource != null) {
-                    resourceLastMod = resource.getLastModified();
-                    resourceStream = resource.getInputStream();
-                }
-            }
-        } catch (Exception ex) {
-            // hmmm, some kind of error getting theme. that's an error.
-            if (!response.isCommitted()) {
-                response.reset();
-            }
-            response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-            if(resourceStream != null) {
-                resourceStream.close();
-            }
-            return;
+        Resource resource = getThemeResource(resourceRequest, weblog);
+        if (resource != null) {
+            return resource;
         }
 
         // if not from theme then see if resource is in weblog's upload dir
-        if (resourceStream == null) {
-            try {
-                MediaFileManager mmgr = WebloggerFactory.getWeblogger()
-                        .getMediaFileManager();
-                MediaFile mf = mmgr.getMediaFileByOriginalPath(weblog,
-                        resourceRequest.getResourcePath());
-                resourceLastMod = mf.getLastModified();
-                resourceStream = mf.getInputStream();
+        return getMediaFileResource(resourceRequest, weblog);
+    }
 
-            } catch (Exception ex) {
-                // still not found? then we don't have it, 404.
-                if (!response.isCommitted()) {
-                    response.reset();
+    private Resource getThemeResource(WeblogResourceRequest resourceRequest, Weblog weblog) {
+        try {
+            WeblogTheme weblogTheme = weblog.getTheme();
+            if (weblogTheme != null) {
+                ThemeResource themeResource = weblogTheme.getResource(resourceRequest.getResourcePath());
+                if (themeResource != null) {
+                    return new Resource(themeResource.getLastModified(), themeResource.getInputStream());
                 }
-                log.debug("Unable to get resource", ex);
-                response.sendError(HttpServletResponse.SC_NOT_FOUND);
-                if(resourceStream != null) {
-                    resourceStream.close();
-                }
-                return;
             }
+        } catch (Exception ex) {
+            log.debug("Error getting theme resource", ex);
         }
+        return null;
+    }
 
+    private Resource getMediaFileResource(WeblogResourceRequest resourceRequest, Weblog weblog) {
+        try {
+            MediaFileManager mmgr = WebloggerFactory.getWeblogger().getMediaFileManager();
+            MediaFile mf = mmgr.getMediaFileByOriginalPath(weblog, resourceRequest.getResourcePath());
+            if (mf != null) {
+                return new Resource(mf.getLastModified(), mf.getInputStream());
+            }
+        } catch (Exception ex) {
+            log.debug("Unable to get media file resource", ex);
+        }
+        return null;
+    }
+
+    private void handleResourceResponse(HttpServletRequest request, HttpServletResponse response, Resource resource)
+            throws IOException {
         // Respond with 304 Not Modified if it is not modified.
-        if (ModDateHeaderUtil.respondIfNotModified(request, response,
-                resourceLastMod, resourceRequest.getDeviceType())) {
+        if (ModDateHeaderUtil.respondIfNotModified(request, response, resource.getLastModified(), null)) {
             return;
         } else {
             // set last-modified date
-            ModDateHeaderUtil.setLastModifiedHeader(response, resourceLastMod,
-                    resourceRequest.getDeviceType());
+            ModDateHeaderUtil.setLastModifiedHeader(response, resource.getLastModified(), null);
         }
 
         // set the content type based on whatever is in our web.xml mime defs
-        response.setContentType(this.context.getMimeType(resourceRequest
-                .getResourcePath()));
+        response.setContentType(this.context.getMimeType(request.getRequestURI()));
 
         try {
             // ok, lets serve up the file
-            resourceStream.transferTo(response.getOutputStream());
-
-        } catch (IOException ex) {
-            if (!response.isCommitted()) {
-                response.reset();
-            }
-            response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+            resource.getInputStream().transferTo(response.getOutputStream());
         } finally {
             // make sure stream to resource file is closed
-            resourceStream.close();
+            resource.getInputStream().close();
         }
-
     }
 
+    private void handleResourceNotFound(HttpServletResponse response) throws IOException {
+        if (!response.isCommitted()) {
+            response.reset();
+        }
+        response.sendError(HttpServletResponse.SC_NOT_FOUND);
+    }
+
+    private void handleInternalServerError(HttpServletResponse response, Exception e) throws IOException {
+        if (!response.isCommitted()) {
+            response.reset();
+        }
+        log.debug("Error handling request", e);
+        response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+    }
+
+    private static class Resource {
+        private long lastModified;
+        private InputStream inputStream;
+
+        public Resource(long lastModified, InputStream inputStream) {
+            this.lastModified = lastModified;
+            this.inputStream = inputStream;
+        }
+
+        public long getLastModified() {
+            return lastModified;
+        }
+
+        public InputStream getInputStream() {
+            return inputStream;
+        }
+    }
 }
