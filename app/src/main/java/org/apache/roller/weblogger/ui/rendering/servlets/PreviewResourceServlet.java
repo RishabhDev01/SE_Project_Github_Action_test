@@ -95,59 +95,14 @@ public class PreviewResourceServlet extends HttpServlet {
         long resourceLastMod = 0;
         InputStream resourceStream = null;
 
-        // first, see if we have a preview theme to operate from
-        if (!StringUtils.isEmpty(resourceRequest.getThemeName())) {
-            Theme theme = resourceRequest.getTheme();
-            ThemeResource resource = theme.getResource(resourceRequest
-                    .getResourcePath());
-            if (resource != null) {
-                resourceLastMod = resource.getLastModified();
-                resourceStream = resource.getInputStream();
-            }
-        }
-
-        // second, see if resource comes from weblog's configured shared theme
+        // Find the resource
+        resourceStream = findResourceStream(resourceRequest, weblog);
         if (resourceStream == null) {
-            try {
-                WeblogTheme weblogTheme = weblog.getTheme();
-                if (weblogTheme != null) {
-                    ThemeResource resource = weblogTheme
-                            .getResource(resourceRequest.getResourcePath());
-                    if (resource != null) {
-                        resourceLastMod = resource.getLastModified();
-                        resourceStream = resource.getInputStream();
-                    }
-                }
-            } catch (Exception ex) {
-                // hmmm, some kind of error getting theme. that's an error.
-                response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-                if(resourceStream != null) {
-                    resourceStream.close();
-                }
-                return;
-            }
+            response.sendError(HttpServletResponse.SC_NOT_FOUND);
+            return;
         }
 
-        // if not from theme then see if resource is in weblog's upload dir
-        if (resourceStream == null) {
-            try {
-                MediaFileManager mmgr = WebloggerFactory.getWeblogger()
-                        .getMediaFileManager();
-                MediaFile mf = mmgr.getMediaFileByOriginalPath(weblog,
-                        resourceRequest.getResourcePath());
-                resourceLastMod = mf.getLastModified();
-                resourceStream = mf.getInputStream();
-
-            } catch (Exception ex) {
-                // still not found? then we don't have it, 404.
-                log.debug("Unable to get resource", ex);
-                response.sendError(HttpServletResponse.SC_NOT_FOUND);
-                if(resourceStream != null) {
-                    resourceStream.close();
-                }
-                return;
-            }
-        }
+        resourceLastMod = getResourceLastModified(resourceRequest, resourceStream);
 
         // Respond with 304 Not Modified if it is not modified.
         if (ModDateHeaderUtil.respondIfNotModified(request, response,
@@ -173,8 +128,93 @@ public class PreviewResourceServlet extends HttpServlet {
                 response.reset();
                 response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
             }
+        } finally {
+            if (resourceStream != null) {
+                resourceStream.close();
+            }
         }
-
     }
 
+    private InputStream findResourceStream(WeblogPreviewResourceRequest resourceRequest, Weblog weblog) {
+        // first, see if we have a preview theme to operate from
+        if (!StringUtils.isEmpty(resourceRequest.getThemeName())) {
+            Theme theme = resourceRequest.getTheme();
+            ThemeResource resource = theme.getResource(resourceRequest
+                    .getResourcePath());
+            if (resource != null) {
+                return resource.getInputStream();
+            }
+        }
+
+        // second, see if resource comes from weblog's configured shared theme
+        try {
+            WeblogTheme weblogTheme = weblog.getTheme();
+            if (weblogTheme != null) {
+                ThemeResource resource = weblogTheme
+                        .getResource(resourceRequest.getResourcePath());
+                if (resource != null) {
+                    return resource.getInputStream();
+                }
+            }
+        } catch (Exception ex) {
+            // hmmm, some kind of error getting theme. that's an error.
+            log.error("Error getting theme", ex);
+            return null;
+        }
+
+        // if not from theme then see if resource is in weblog's upload dir
+        try {
+            MediaFileManager mmgr = WebloggerFactory.getWeblogger()
+                    .getMediaFileManager();
+            MediaFile mf = mmgr.getMediaFileByOriginalPath(weblog,
+                    resourceRequest.getResourcePath());
+            return mf.getInputStream();
+
+        } catch (Exception ex) {
+            // still not found? then we don't have it, 404.
+            log.debug("Unable to get resource", ex);
+            return null;
+        }
+    }
+
+    private long getResourceLastModified(WeblogPreviewResourceRequest resourceRequest, InputStream resourceStream) {
+        // first, see if we have a preview theme to operate from
+        if (!StringUtils.isEmpty(resourceRequest.getThemeName())) {
+            Theme theme = resourceRequest.getTheme();
+            ThemeResource resource = theme.getResource(resourceRequest
+                    .getResourcePath());
+            if (resource != null) {
+                return resource.getLastModified();
+            }
+        }
+
+        // second, see if resource comes from weblog's configured shared theme
+        try {
+            WeblogTheme weblogTheme = resourceRequest.getWeblog().getTheme();
+            if (weblogTheme != null) {
+                ThemeResource resource = weblogTheme
+                        .getResource(resourceRequest.getResourcePath());
+                if (resource != null) {
+                    return resource.getLastModified();
+                }
+            }
+        } catch (Exception ex) {
+            // hmmm, some kind of error getting theme. that's an error.
+            log.error("Error getting theme", ex);
+            return 0;
+        }
+
+        // if not from theme then see if resource is in weblog's upload dir
+        try {
+            MediaFileManager mmgr = WebloggerFactory.getWeblogger()
+                    .getMediaFileManager();
+            MediaFile mf = mmgr.getMediaFileByOriginalPath(resourceRequest.getWeblog(), resourceRequest.getResourcePath());
+            return mf.getLastModified();
+
+        } catch (Exception ex) {
+            // still not found? then we don't have it, 404.
+            log.debug("Unable to get resource", ex);
+            return 0;
+        }
+    }
 }

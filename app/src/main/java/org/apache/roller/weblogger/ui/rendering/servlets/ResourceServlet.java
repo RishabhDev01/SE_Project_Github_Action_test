@@ -70,10 +70,6 @@ public class ResourceServlet extends HttpServlet {
             throws ServletException, IOException {
 
         Weblog weblog;
-        //String ctx = request.getContextPath();
-        //String servlet = request.getServletPath();
-        //String reqURI = request.getRequestURI();
-
         WeblogResourceRequest resourceRequest;
         try {
             // parse the incoming request and extract the relevant data
@@ -178,4 +174,28 @@ public class ResourceServlet extends HttpServlet {
 
     }
 
+    private void handleResourceNotFound(HttpServletResponse response) {
+        if (!response.isCommitted()) {
+            response.reset();
+        }
+        try {
+            response.sendError(HttpServletResponse.SC_NOT_FOUND);
+        } catch (IOException e) {
+            log.error("Error sending not found", e);
+        }
+    }
+
+    private void handleInternalServerError(HttpServletResponse response, Exception e) {
+        if (response != null && !response.isCommitted()) {
+            response.reset();
+        }
+        try {
+            if (response != null) {
+                response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+            }
+        } catch (IOException ex) {
+            log.error("Error sending internal server error", ex);
+        }
+        log.error("Error handling request", e);
+    }
 }
