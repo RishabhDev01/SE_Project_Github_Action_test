@@ -149,17 +149,18 @@ public class PreviewResourceServlet extends HttpServlet {
             }
         }
 
-        // Respond with 304 Not Modified if it is not modified.
+        serveResource(request, response, resourceLastMod, resourceStream, resourceRequest);
+    }
+
+    private void serveResource(HttpServletRequest request, HttpServletResponse response, long resourceLastMod, InputStream resourceStream, WeblogPreviewResourceRequest resourceRequest) throws IOException {
         if (ModDateHeaderUtil.respondIfNotModified(request, response,
                 resourceLastMod, resourceRequest.getDeviceType())) {
             return;
         } else {
-            // set last-modified date
             ModDateHeaderUtil.setLastModifiedHeader(response, resourceLastMod,
                     resourceRequest.getDeviceType());
         }
 
-        // set the content type based on whatever is in our web.xml mime defs
         response.setContentType(this.context.getMimeType(resourceRequest
                 .getResourcePath()));
 
@@ -174,7 +175,6 @@ public class PreviewResourceServlet extends HttpServlet {
                 response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
             }
         }
-
     }
 
 }
