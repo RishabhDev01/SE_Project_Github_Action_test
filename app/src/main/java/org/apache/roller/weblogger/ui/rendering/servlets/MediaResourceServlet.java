@@ -68,15 +68,12 @@ public class MediaResourceServlet extends HttpServlet {
         MediaFileManager mfMgr = WebloggerFactory.getWeblogger()
                 .getMediaFileManager();
 
-        Weblog weblog;
-
         WeblogMediaResourceRequest resourceRequest;
         try {
             // parse the incoming request and extract the relevant data
             resourceRequest = new WeblogMediaResourceRequest(request);
 
-            weblog = resourceRequest.getWeblog();
-            if (weblog == null) {
+            if (resourceRequest.getWeblog() == null) {
                 throw new WebloggerException("unable to lookup weblog: "
                         + resourceRequest.getWeblogHandle());
             }
@@ -88,15 +85,10 @@ public class MediaResourceServlet extends HttpServlet {
             return;
         }
 
-        long resourceLastMod;
-        InputStream resourceStream = null;
         MediaFile mediaFile;
-
         try {
             mediaFile = mfMgr.getMediaFile(resourceRequest.getResourceId(),
                     true);
-            resourceLastMod = mediaFile.getLastModified();
-
         } catch (Exception ex) {
             // still not found? then we don't have it, 404.
             log.debug("Unable to get resource", ex);
@@ -105,16 +97,15 @@ public class MediaResourceServlet extends HttpServlet {
         }
 
         // Respond with 304 Not Modified if it is not modified.
-        if (ModDateHeaderUtil.respondIfNotModified(request, response,
-                resourceLastMod, resourceRequest.getDeviceType())) {
+        if (handleNotModifiedRequest(request, response, mediaFile, resourceRequest)) {
             return;
         } else {
             // set last-modified date
-            ModDateHeaderUtil.setLastModifiedHeader(response, resourceLastMod,
-                    resourceRequest.getDeviceType());
+            setLastModifiedHeader(response, mediaFile, resourceRequest);
         }
 
         // set the content type based on whatever is in our web.xml mime defs
+        InputStream resourceStream;
         if (resourceRequest.isThumbnail()) {
             response.setContentType("image/png");
             try {
@@ -127,10 +118,9 @@ public class MediaResourceServlet extends HttpServlet {
                 } else {
                     log.warn("ERROR loading thumbnail for " + mediaFile.getId());
                 }
+                resourceStream = null;
             }
-        }
-
-        if (resourceStream == null) {
+        } else {
             response.setContentType(mediaFile.getContentType());
             resourceStream = mediaFile.getInputStream();
         }
@@ -159,6 +149,16 @@ public class MediaResourceServlet extends HttpServlet {
             resourceStream.close();
         }
 
+    }
+
+    private boolean handleNotModifiedRequest(HttpServletRequest request, HttpServletResponse response, MediaFile mediaFile, WeblogMediaResourceRequest resourceRequest) {
+        long resourceLastMod = mediaFile.getLastModified();
+        return ModDateHeaderUtil.respondIfNotModified(request, response, resourceLastMod, resourceRequest.getDeviceType());
+    }
+
+    private void setLastModifiedHeader(HttpServletResponse response, MediaFile mediaFile, WeblogMediaResourceRequest resourceRequest) {
+        long resourceLastMod = mediaFile.getLastModified();
+        ModDateHeaderUtil.setLastModifiedHeader(response, resourceLastMod, resourceRequest.getDeviceType());
     }
 
 }
