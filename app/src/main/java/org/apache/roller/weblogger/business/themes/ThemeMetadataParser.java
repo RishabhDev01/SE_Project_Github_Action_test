@@ -31,7 +31,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
 
-
 /**
  * The parser for theme xml descriptors.
  *
@@ -44,31 +43,18 @@ public class ThemeMetadataParser {
      * set of Java objects.
      **/
     public ThemeMetadata unmarshall(InputStream instream)
-        throws ThemeParsingException, IOException, JDOMException {
+            throws ThemeParsingException, IOException, JDOMException {
         
-        if(instream == null) {
+        if (instream == null) {
             throw new IOException("InputStream is null!");
         }
         
         ThemeMetadata theme = new ThemeMetadata();
         
-        SAXBuilder builder = new SAXBuilder();
-        Document doc = builder.build(instream);
-        
-        // start at root and get theme id, name, description and author
+        Document doc = parseDocument(instream);
         Element root = doc.getRootElement();
-        theme.setId(root.getChildText("id"));
-        theme.setName(root.getChildText("name"));
-        theme.setDescription(root.getChildText("description"));
-        theme.setAuthor(root.getChildText("author"));
-
-        // dual-theme (standard & mobile) or one-theme-fits-all?
-        theme.setDualTheme("true".equalsIgnoreCase(root.getChildText("dualTheme")));
-
-        // if either id or name is null then throw a parsing exception
-        if(StringUtils.isEmpty(theme.getId()) || StringUtils.isEmpty(theme.getName())) {
-            throw new ThemeParsingException("'id' and 'name' are required theme elements");
-        }
+        
+        theme = parseThemeMetadata(root, theme);
         
         // now grab the preview image path
         Element previewImage = root.getChild("preview-image");
@@ -82,7 +68,6 @@ public class ThemeMetadataParser {
         Element stylesheet = root.getChild("stylesheet");
         if (stylesheet != null) {
             theme.setStylesheet(elementToStylesheet(stylesheet));
-
         }
         
         // now grab the static resources
@@ -92,99 +77,133 @@ public class ThemeMetadataParser {
         }
         
         // now grab the templates
-        boolean weblogActionTemplate = false;
         List<Element> templates = root.getChildren("template");
         for (Element template : templates) {
-
             ThemeMetadataTemplate tmpl = elementToTemplateMetadata(template);
             theme.addTemplate(tmpl);
-
-            if(ComponentType.WEBLOG.equals(tmpl.getAction())) {
-                weblogActionTemplate = true;
-            }
         }
         
         // make sure all required elements are present and values are valid
-        // check that there is a template with action='weblog'
-        if(!weblogActionTemplate) {
-            throw new ThemeParsingException("did not find a template of action = 'weblog'");
-        }
+        validateThemeMetadata(theme);
         
         return theme;
     }
     
+    private Document parseDocument(InputStream instream) throws JDOMException, IOException {
+        SAXBuilder builder = new SAXBuilder();
+        return builder.build(instream);
+    }
     
-	private ThemeMetadataTemplate elementToTemplateMetadata(Element element)
-			throws ThemeParsingException {
+    private ThemeMetadata parseThemeMetadata(Element root, ThemeMetadata theme) {
+        theme.setId(root.getChildText("id"));
+        theme.setName(root.getChildText("name"));
+        theme.setDescription(root.getChildText("description"));
+        theme.setAuthor(root.getChildText("author"));
 
-		ThemeMetadataTemplate template = new ThemeMetadataTemplate();
-
-		template.setName(element.getChildText("name"));
-		template.setDescription(element.getChildText("description"));
-		template.setLink(element.getChildText("link"));
-		template.setContentType(element.getChildText("contentType"));
+        // dual-theme (standard & mobile) or one-theme-fits-all?
+        theme.setDualTheme("true".equalsIgnoreCase(root.getChildText("dualTheme")));
+        
+        return theme;
+    }
+    
+    private void validateThemeMetadata(ThemeMetadata theme) throws ThemeParsingException {
+        if (StringUtils.isEmpty(theme.getId()) || StringUtils.isEmpty(theme.getName())) {
+            throw new ThemeParsingException("'id' and 'name' are required theme elements");
+        }
+        
+        boolean weblogActionTemplate = false;
+        for (ThemeMetadataTemplate template : theme.getTemplates()) {
+            if (ComponentType.WEBLOG.equals(template.getAction())) {
+                weblogActionTemplate = true;
+            }
+        }
+        
+        if (!weblogActionTemplate) {
+            throw new ThemeParsingException("did not find a template of action = 'weblog'");
+        }
+    }
+    
+    private ThemeMetadataTemplate elementToTemplateMetadata(Element element)
+            throws ThemeParsingException {
+        
+        ThemeMetadataTemplate template = new ThemeMetadataTemplate();
+        
+        template.setName(element.getChildText("name"));
+        template.setDescription(element.getChildText("description"));
+        template.setLink(element.getChildText("link"));
+        template.setContentType(element.getChildText("contentType"));
+        template.setAction(getComponentType(element));
+        
+        // parsing template code segment
+        List<Element> renditionList = element.getChildren("rendition");
+        for (Element renditionElement : renditionList) {
+            ThemeMetadataTemplateRendition rendition = new ThemeMetadataTemplateRendition();
+            rendition.setType(getRenditionType(renditionElement));
+            rendition.setTemplateLang(getTemplateLanguage(renditionElement));
+            rendition.setContentsFile(renditionElement.getChildText("contentsFile"));
+            if (StringUtils.isEmpty(rendition.getContentsFile())) {
+                throw new ThemeParsingException("Rendition must contain a 'contentsFile' element");
+            }
+            template.addTemplateRendition(rendition);
+        }
+        
+        String navbar = element.getChildText("navbar");
+        if ("true".equalsIgnoreCase(navbar)) {
+            template.setNavbar(true);
+        }
+        
+        String hidden = element.getChildText("hidden");
+        if ("true".equalsIgnoreCase(hidden)) {
+            template.setHidden(true);
+        }
+        
+        // validate template
+        if (StringUtils.isEmpty(template.getName())) {
+            throw new ThemeParsingException("templates must contain a 'name' element");
+        }
+        
+        return template;
+    }
+    
+    private ComponentType getComponentType(Element element) throws ThemeParsingException {
         String actionString = element.getAttributeValue("action");
         if (StringUtils.isEmpty(actionString)) {
             throw new ThemeParsingException("Template must contain an 'action' element");
         } else {
             try {
-                template.setAction(ComponentType.valueOf(actionString.toUpperCase()));
+                return ComponentType.valueOf(actionString.toUpperCase());
             } catch (IllegalArgumentException e) {
                 throw new ThemeParsingException("Unknown template action value '" + actionString + "'");
             }
         }
-
-		//parsing template code segment
-		List<Element> renditionList = element.getChildren("rendition");
-
-		for (Element renditionElement : renditionList) {
-			ThemeMetadataTemplateRendition rendition = new ThemeMetadataTemplateRendition();
-            String renditionValue = renditionElement.getAttributeValue("type");
-            if (renditionValue != null) {
-                try {
-                    rendition.setType(RenditionType.valueOf(renditionValue.toUpperCase()));
-                } catch (IllegalArgumentException e) {
-                    throw new ThemeParsingException("Invalid rendition type " + renditionValue + " found.");
-                }
-            } else {
-                // default to standard if type not provided, as most templates are single-rendition
-                rendition.setType(RenditionType.STANDARD);
-            }
-            String templateString = renditionElement.getChildText("templateLanguage");
-            if (StringUtils.isEmpty(templateString)) {
-                throw new ThemeParsingException("rendition must contain a 'templateLanguage' element");
-            } else {
-                try {
-                    rendition.setTemplateLang(TemplateLanguage.valueOf(templateString.toUpperCase()));
-                } catch (IllegalArgumentException e) {
-                    throw new ThemeParsingException("Unknown templateLanguage value '" + templateString + "'");
-                }
-            }
-			rendition.setContentsFile(renditionElement.getChildText("contentsFile"));
-            if (StringUtils.isEmpty(rendition.getContentsFile())) {
-                throw new ThemeParsingException("Rendition must contain a 'contentsFile' element");
-            }
-			template.addTemplateRendition(rendition);
-		}
-
-		String navbar = element.getChildText("navbar");
-		if ("true".equalsIgnoreCase(navbar)) {
-			template.setNavbar(true);
-		}
-
-		String hidden = element.getChildText("hidden");
-		if ("true".equalsIgnoreCase(hidden)) {
-			template.setHidden(true);
-		}
-
-		// validate template
-		if (StringUtils.isEmpty(template.getName())) {
-			throw new ThemeParsingException("templates must contain a 'name' element");
-		}
-
-		return template;
-	}
+    }
     
+    private RenditionType getRenditionType(Element renditionElement) throws ThemeParsingException {
+        String renditionValue = renditionElement.getAttributeValue("type");
+        if (renditionValue != null) {
+            try {
+                return RenditionType.valueOf(renditionValue.toUpperCase());
+            } catch (IllegalArgumentException e) {
+                throw new ThemeParsingException("Invalid rendition type " + renditionValue + " found.");
+            }
+        } else {
+            // default to standard if type not provided, as most templates are single-rendition
+            return RenditionType.STANDARD;
+        }
+    }
+    
+    private TemplateLanguage getTemplateLanguage(Element renditionElement) throws ThemeParsingException {
+        String templateString = renditionElement.getChildText("templateLanguage");
+        if (StringUtils.isEmpty(templateString)) {
+            throw new ThemeParsingException("rendition must contain a 'templateLanguage' element");
+        } else {
+            try {
+                return TemplateLanguage.valueOf(templateString.toUpperCase());
+            } catch (IllegalArgumentException e) {
+                throw new ThemeParsingException("Unknown templateLanguage value '" + templateString + "'");
+            }
+        }
+    }
     
     private ThemeMetadataTemplate elementToStylesheet(Element element) 
             throws ThemeParsingException {
@@ -201,27 +220,8 @@ public class ThemeMetadataParser {
         List<Element> renditionList = element.getChildren("rendition");
         for (Element renditionElement : renditionList) {
             ThemeMetadataTemplateRendition rendition = new ThemeMetadataTemplateRendition();
-            String renditionValue = renditionElement.getAttributeValue("type");
-            if (renditionValue != null) {
-                try {
-                    rendition.setType(RenditionType.valueOf(renditionValue.toUpperCase()));
-                } catch (IllegalArgumentException e) {
-                    throw new ThemeParsingException("Invalid rendition type " + renditionValue + " found.");
-                }
-            } else {
-                // default to standard if type not provided, as most templates are single-rendition
-                rendition.setType(RenditionType.STANDARD);
-            }
-            String templateString = renditionElement.getChildText("templateLanguage");
-            if (StringUtils.isEmpty(templateString)) {
-                throw new ThemeParsingException("rendition must contain a 'templateLanguage' element");
-            } else {
-                try {
-                    rendition.setTemplateLang(TemplateLanguage.valueOf(templateString.toUpperCase()));
-                } catch (IllegalArgumentException e) {
-                    throw new ThemeParsingException("Unknown templateLanguage value '" + templateString + "'");
-                }
-            }
+            rendition.setType(getRenditionType(renditionElement));
+            rendition.setTemplateLang(getTemplateLanguage(renditionElement));
             rendition.setContentsFile(renditionElement.getChildText("contentsFile"));
             if (StringUtils.isEmpty(rendition.getContentsFile())) {
                 throw new ThemeParsingException("stylesheet must contain a 'contentsFile' element");
@@ -239,5 +239,4 @@ public class ThemeMetadataParser {
 
         return template;
     }
-    
 }
