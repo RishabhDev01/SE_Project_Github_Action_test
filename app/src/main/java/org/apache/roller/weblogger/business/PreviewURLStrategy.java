@@ -27,7 +27,6 @@ import org.apache.roller.weblogger.pojos.Weblog;
 import org.apache.roller.weblogger.pojos.WeblogTheme;
 import org.apache.roller.weblogger.util.URLUtilities;
 
-
 /**
  * A URLStrategy used by the preview rendering system.
  */
@@ -40,18 +39,7 @@ public class PreviewURLStrategy extends MultiWeblogURLStrategy {
         previewTheme = theme;
     }
     
-    
-    /**
-     * Get root url for a given *preview* weblog.  
-     * Optionally for a certain locale.
-     */
-    @Override
-    public String getWeblogURL(Weblog weblog, String locale, boolean absolute) {
-        
-        if(weblog == null) {
-            return null;
-        }
-        
+    private String getBaseURL(Weblog weblog, String locale, boolean absolute) {
         StringBuilder url = new StringBuilder(URL_BUFFER_SIZE);
         
         if(absolute) {
@@ -66,12 +54,28 @@ public class PreviewURLStrategy extends MultiWeblogURLStrategy {
             url.append(locale).append('/');
         }
         
+        return url.toString();
+    }
+    
+    /**
+     * Get root url for a given *preview* weblog.  
+     * Optionally for a certain locale.
+     */
+    @Override
+    public String getWeblogURL(Weblog weblog, String locale, boolean absolute) {
+        
+        if(weblog == null) {
+            return null;
+        }
+
+        String baseUrl = getBaseURL(weblog, locale, absolute);
+        
         Map<String, String> params = Collections.emptyMap();
         if(previewTheme != null) {
             params = Map.of("theme", URLUtilities.encode(previewTheme));
         }
         
-        return url.append(URLUtilities.getQueryString(params)).toString();
+        return baseUrl + URLUtilities.getQueryString(params);
     }
     
     
@@ -89,19 +93,7 @@ public class PreviewURLStrategy extends MultiWeblogURLStrategy {
             return null;
         }
 
-        StringBuilder url = new StringBuilder(URL_BUFFER_SIZE);
-        
-        if(absolute) {
-            url.append(WebloggerRuntimeConfig.getAbsoluteContextURL());
-        } else {
-            url.append(WebloggerRuntimeConfig.getRelativeContextURL());
-        }
-        
-        url.append(PREVIEW_URL_SEGMENT).append(weblog.getHandle()).append('/');
-        
-        if(locale != null) {
-            url.append(locale).append('/');
-        }
+        String baseUrl = getBaseURL(weblog, locale, absolute);
         
         Map<String, String> params = new HashMap<>();
         if(previewTheme != null) {
@@ -111,7 +103,7 @@ public class PreviewURLStrategy extends MultiWeblogURLStrategy {
             params.put("previewEntry", URLUtilities.encode(previewAnchor));
         }
         
-        return url.append(URLUtilities.getQueryString(params)).toString();
+        return baseUrl + URLUtilities.getQueryString(params);
     }
     
     
@@ -132,20 +124,10 @@ public class PreviewURLStrategy extends MultiWeblogURLStrategy {
         }
 
         StringBuilder pathinfo = new StringBuilder(URL_BUFFER_SIZE);
+        pathinfo.append(getBaseURL(weblog, locale, absolute));
+        
         Map<String, String> params = new HashMap<>();
         
-        if(absolute) {
-        	pathinfo.append(WebloggerRuntimeConfig.getAbsoluteContextURL());
-        } else {
-        	pathinfo.append(WebloggerRuntimeConfig.getRelativeContextURL());
-        }
-        
-        pathinfo.append(PREVIEW_URL_SEGMENT).append(weblog.getHandle()).append('/');
-        
-        if(locale != null) {
-        	pathinfo.append(locale).append('/');
-        }
-
         String cat;
         if("root".equals(category)) {
             cat = null;
@@ -200,44 +182,29 @@ public class PreviewURLStrategy extends MultiWeblogURLStrategy {
             return null;
         }
         
+        if(pageLink == null) {
+            return getWeblogCollectionURL(weblog, locale, category, dateString, tags, pageNum, absolute);
+        }
+        
         StringBuilder pathinfo = new StringBuilder(URL_BUFFER_SIZE);
+        pathinfo.append(getBaseURL(weblog, locale, absolute));
+        pathinfo.append("page/").append(pageLink);
+        
         Map<String, String> params = new HashMap<>();
-        
-        if(absolute) {
-            pathinfo.append(WebloggerRuntimeConfig.getAbsoluteContextURL());
-        } else {
-            pathinfo.append(WebloggerRuntimeConfig.getRelativeContextURL());
+        if(dateString != null) {
+            params.put("date", dateString);
         }
-        
-        pathinfo.append(PREVIEW_URL_SEGMENT).append(weblog.getHandle()).append('/');
-        
-        if(locale != null) {
-            pathinfo.append(locale).append('/');
+        if(category != null) {
+            params.put("cat", URLUtilities.encode(category));
         }
-        
+        if(tags != null && !tags.isEmpty()) {
+            params.put("tags", URLUtilities.getEncodedTagsString(tags));
+        }
+        if(pageNum > 0) {
+            params.put("page", Integer.toString(pageNum));
+        }
         if(previewTheme != null) {
             params.put("theme", URLUtilities.encode(previewTheme));
-        }
-        
-        if(pageLink != null) {
-            pathinfo.append("page/").append(pageLink);
-            
-            // for custom pages we only allow query params
-            if(dateString != null) {
-                params.put("date", dateString);
-            }
-            if(category != null) {
-                params.put("cat", URLUtilities.encode(category));
-            }
-            if(tags != null && !tags.isEmpty()) {
-                params.put("tags", URLUtilities.getEncodedTagsString(tags));
-            }
-            if(pageNum > 0) {
-                params.put("page", Integer.toString(pageNum));
-            }
-        } else {
-            // if there is no page link then this is just a typical collection url
-            return getWeblogCollectionURL(weblog, locale, category, dateString, tags, pageNum, absolute);
         }
         
         return pathinfo.append(URLUtilities.getQueryString(params)).toString();

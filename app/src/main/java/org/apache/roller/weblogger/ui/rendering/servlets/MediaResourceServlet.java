@@ -135,6 +135,10 @@ public class MediaResourceServlet extends HttpServlet {
             resourceStream = mediaFile.getInputStream();
         }
 
+        serveResource(response, resourceStream);
+    }
+
+    private void serveResource(HttpServletResponse response, InputStream resourceStream) {
         OutputStream out;
         try {
             // ok, lets serve up the file
@@ -152,13 +156,20 @@ public class MediaResourceServlet extends HttpServlet {
             log.error("ERROR", ex);
             if (!response.isCommitted()) {
                 response.reset();
-                response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+                try {
+                    response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+                } catch (IOException e) {
+                    log.error("Error sending error response", e);
+                }
             }
         } finally {
             // make sure stream to resource file is closed
-            resourceStream.close();
+            try {
+                resourceStream.close();
+            } catch (IOException e) {
+                log.error("Error closing resource stream", e);
+            }
         }
-
     }
 
 }
