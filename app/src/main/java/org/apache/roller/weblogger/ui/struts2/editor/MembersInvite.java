@@ -32,7 +32,6 @@ import org.apache.roller.weblogger.ui.struts2.util.UIAction;
 import org.apache.roller.weblogger.util.MailUtil;
 import org.apache.struts2.convention.annotation.AllowedMethods;
 
-
 /**
  * Allows website admin to invite new members to website.
  *
@@ -179,4 +178,45 @@ public class MembersInvite extends UIAction {
         this.permissionString = permission;
     }
     
+    private boolean isGroupBloggingEnabled() {
+        return WebloggerConfig.getBooleanProperty("groupblogging.enabled");
+    }
+    
+    private void checkForExistingPermissionsOrInvitation(User user) throws WebloggerException {
+        UserManager umgr = WebloggerFactory.getWeblogger().getUserManager();
+        WeblogPermission perm = umgr.getWeblogPermissionIncludingPending(getActionWeblog(), user);
+        if (perm != null && perm.isPending()) {
+            addError("inviteMember.error.userAlreadyInvited");
+        } else if (perm != null) {
+            addError("inviteMember.error.userAlreadyMember");
+        }
+    }
+    
+    private void sendInvitation(User user) {
+        try {
+            UserManager umgr = WebloggerFactory.getWeblogger().getUserManager();
+            umgr.grantWeblogPermissionPending(getActionWeblog(), user,
+                    Collections.singletonList(getPermissionString()));
+            WebloggerFactory.getWeblogger().flush();
+
+            addMessage("inviteMember.userInvited");
+
+            if (MailUtil.isMailConfigured()) {
+                try {
+                    MailUtil.sendWeblogInvitation(getActionWeblog(), user);
+                } catch (WebloggerException e) {
+                    // TODO: this should be an error except that struts2 misbehaves
+                    // when we chain this action to the next one thinking that an error
+                    // means that validation broke during the chain
+                    addMessage("error.untranslated", e.getMessage());
+                }
+            }
+
+            log.debug("Invitation successfully recorded");
+
+        } catch (Exception ex) {
+            log.error("Error creating user invitation", ex);
+            addError("Error creating user invitation - check Roller logs");
+        }
+    }
 }
