@@ -44,7 +44,6 @@ import org.apache.struts2.dispatcher.Parameter;
 import org.apache.struts2.interceptor.HttpParametersAware;
 import org.apache.struts2.interceptor.ServletRequestAware;
 
-
 /**
  * Action which handles editing of global configuration.
  */
@@ -77,13 +76,11 @@ public class GlobalConfig extends UIAction implements HttpParametersAware, Servl
     // weblogs for frontpage blog chooser
     private Collection<Weblog> weblogs;
 
-
     public GlobalConfig() {
         this.actionName = "globalConfig";
         this.desiredMenu = "admin";
         this.pageTitle = "configForm.title";
     }
-
 
     @Override
     public boolean isWeblogRequired() {
@@ -94,7 +91,6 @@ public class GlobalConfig extends UIAction implements HttpParametersAware, Servl
     public List<String> requiredGlobalPermissionActions() {
         return Collections.singletonList(GlobalPermission.ADMIN);
     }
-
 
     /**
      * Prepare action by loading runtime properties map.
@@ -132,13 +128,11 @@ public class GlobalConfig extends UIAction implements HttpParametersAware, Servl
         setPluginsList(pmgr.getCommentPlugins());
     }
 
-
     /**
      * Display global properties editor form.
      */
     @Override
     public String execute() {
-
         // setup array of configured plugins
         if (!StringUtils.isEmpty(WebloggerRuntimeConfig.getProperty("users.comments.plugins"))) {
             setCommentPlugins(StringUtils.split(WebloggerRuntimeConfig.getProperty("users.comments.plugins"), ","));
@@ -146,7 +140,6 @@ public class GlobalConfig extends UIAction implements HttpParametersAware, Servl
 
         return SUCCESS;
     }
-
 
     /**
      * Save global properties.
@@ -163,14 +156,13 @@ public class GlobalConfig extends UIAction implements HttpParametersAware, Servl
             updProp = getProperties().get(propName);
             incomingProp = this.getParameter(updProp.getName());
 
-            PropertyDef propertyDef = globalConfigDef.getPropertyDef( propName );
-            if ( propertyDef == null) {
+            PropertyDef propertyDef = globalConfigDef.getPropertyDef(propName);
+            if (propertyDef == null) {
                 // we're only processing defined properties, i.e. ones shown in the UI
                 continue;
             }
 
-            if ( propertyDef.getType().equals("boolean") ) {
-
+            if (propertyDef.getType().equals("boolean")) {
                 try {
                     if (incomingProp == null) {
                         updProp.setValue("false");
@@ -179,41 +171,36 @@ public class GlobalConfig extends UIAction implements HttpParametersAware, Servl
                         updProp.setValue(Boolean.toString(value));
                     }
                     log.debug("Set boolean " + propName + " = " + incomingProp);
-                } catch ( Exception nfe ) {
-                    String propDesc = bundle.getString( propertyDef.getKey() );
-                    addError("ConfigForm.invalidBooleanProperty",
-                            Arrays.asList(propDesc, propName));
+                } catch (Exception nfe) {
+                    String propDesc = bundle.getString(propertyDef.getKey());
+                    addError("ConfigForm.invalidBooleanProperty", Arrays.asList(propDesc, propName));
                 }
 
-            } else if ( incomingProp != null && propertyDef.getType().equals("integer") ) {
-
+            } else if (incomingProp != null && propertyDef.getType().equals("integer")) {
                 try {
                     Integer.parseInt(incomingProp);
                     updProp.setValue(incomingProp);
                     log.debug("Set integer " + propName + " = " + incomingProp);
-                } catch ( NumberFormatException nfe ) {
-                    String propDesc = bundle.getString( propertyDef.getKey() );
-                    addError("ConfigForm.invalidIntegerProperty",
-                            Arrays.asList(propDesc, propName));
+                } catch (NumberFormatException nfe) {
+                    String propDesc = bundle.getString(propertyDef.getKey());
+                    addError("ConfigForm.invalidIntegerProperty", Arrays.asList(propDesc, propName));
                 }
 
-            } else if ( incomingProp != null && propertyDef.getType().equals("float") ) {
-
+            } else if (incomingProp != null && propertyDef.getType().equals("float")) {
                 try {
                     Float.parseFloat(incomingProp);
                     updProp.setValue(incomingProp);
                     log.debug("Set float " + propName + " = " + incomingProp);
-                } catch ( NumberFormatException nfe ) {
+                } catch (NumberFormatException nfe) {
                     String propDesc = bundle.getString(propertyDef.getKey());
-                    addError("ConfigForm.invalidFloatProperty",
-                        Arrays.asList(propDesc, propName));
+                    addError("ConfigForm.invalidFloatProperty", Arrays.asList(propDesc, propName));
                 }
 
-            } else if ( incomingProp != null ){
-                updProp.setValue( incomingProp.trim() );
+            } else if (incomingProp != null) {
+                updProp.setValue(incomingProp.trim());
                 log.debug("Set something " + propName + " = " + incomingProp);
 
-            } else if ( propertyDef.getName().equals("users.comments.plugins") ) {
+            } else if (propertyDef.getName().equals("users.comments.plugins")) {
                 // not a problem
 
             } else {
@@ -222,7 +209,7 @@ public class GlobalConfig extends UIAction implements HttpParametersAware, Servl
 
         }
 
-        if ( this.hasActionErrors() ) {
+        if (this.hasActionErrors()) {
             return ERROR;
         }
 
@@ -251,7 +238,6 @@ public class GlobalConfig extends UIAction implements HttpParametersAware, Servl
         return SUCCESS;
     }
 
-
     @Override
     public void setParameters(HttpParameters parameters) {
         this.params = parameters;
@@ -269,7 +255,6 @@ public class GlobalConfig extends UIAction implements HttpParametersAware, Servl
     private String getParameter(String key) {
         return this.params.get(key).getValue();
     }
-
 
     public Map<String, RuntimeConfigProperty> getProperties() {
         return properties;
