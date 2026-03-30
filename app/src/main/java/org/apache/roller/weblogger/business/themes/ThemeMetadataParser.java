@@ -30,7 +30,7 @@ import org.jdom2.input.SAXBuilder;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
-
+import java.util.Set;
 
 /**
  * The parser for theme xml descriptors.
@@ -87,9 +87,11 @@ public class ThemeMetadataParser {
         
         // now grab the static resources
         List<Element> resources = root.getChildren("resource");
+        Set<String> resourcePaths = new java.util.HashSet<>();
         for (Element resource : resources) {
-            theme.addResource(resource.getAttributeValue("path"));
+            resourcePaths.add(resource.getAttributeValue("path"));
         }
+        theme.setResources(resourcePaths);
         
         // now grab the templates
         boolean weblogActionTemplate = false;
@@ -239,5 +241,4 @@ public class ThemeMetadataParser {
 
         return template;
     }
-    
 }
