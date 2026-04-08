@@ -149,6 +149,12 @@ public class PreviewResourceServlet extends HttpServlet {
             }
         }
 
+        handleResourceResponse(request, response, resourceLastMod, resourceStream, resourceRequest);
+    }
+
+    private void handleResourceResponse(HttpServletRequest request, HttpServletResponse response, long resourceLastMod, InputStream resourceStream, WeblogPreviewResourceRequest resourceRequest)
+            throws ServletException, IOException {
+
         // Respond with 304 Not Modified if it is not modified.
         if (ModDateHeaderUtil.respondIfNotModified(request, response,
                 resourceLastMod, resourceRequest.getDeviceType())) {
@@ -173,8 +179,12 @@ public class PreviewResourceServlet extends HttpServlet {
                 response.reset();
                 response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
             }
+        } finally {
+            try {
+                resourceStream.close();
+            } catch (IOException e) {
+                log.error("Error closing resource input stream", e);
+            }
         }
-
     }
-
 }
