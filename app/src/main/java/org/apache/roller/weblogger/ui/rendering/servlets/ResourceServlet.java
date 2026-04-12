@@ -69,21 +69,10 @@ public class ResourceServlet extends HttpServlet {
     public void doGet(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
 
-        Weblog weblog;
-        //String ctx = request.getContextPath();
-        //String servlet = request.getServletPath();
-        //String reqURI = request.getRequestURI();
-
         WeblogResourceRequest resourceRequest;
         try {
             // parse the incoming request and extract the relevant data
             resourceRequest = new WeblogResourceRequest(request);
-
-            weblog = resourceRequest.getWeblog();
-            if (weblog == null) {
-                throw new WebloggerException("unable to lookup weblog: "
-                        + resourceRequest.getWeblogHandle());
-            }
 
         } catch (Exception e) {
             // invalid resource request or weblog doesn't exist
@@ -95,8 +84,24 @@ public class ResourceServlet extends HttpServlet {
             return;
         }
 
-        log.debug("Resource requested [" + resourceRequest.getResourcePath()
-                + "]");
+        Weblog weblog;
+        try {
+            weblog = resourceRequest.getWeblog();
+            if (weblog == null) {
+                throw new WebloggerException("unable to lookup weblog: "
+                        + resourceRequest.getWeblogHandle());
+            }
+        } catch (Exception e) {
+            // invalid resource request or weblog doesn't exist
+            if (!response.isCommitted()) {
+                response.reset();
+            }
+            log.debug("error getting weblog", e);
+            response.sendError(HttpServletResponse.SC_NOT_FOUND);
+            return;
+        }
+
+        log.debug("Resource requested [" + resourceRequest.getResourcePath() + "]");
 
         long resourceLastMod = 0;
         InputStream resourceStream = null;
@@ -175,7 +180,5 @@ public class ResourceServlet extends HttpServlet {
             // make sure stream to resource file is closed
             resourceStream.close();
         }
-
     }
-
 }
