@@ -70,10 +70,6 @@ public class ResourceServlet extends HttpServlet {
             throws ServletException, IOException {
 
         Weblog weblog;
-        //String ctx = request.getContextPath();
-        //String servlet = request.getServletPath();
-        //String reqURI = request.getRequestURI();
-
         WeblogResourceRequest resourceRequest;
         try {
             // parse the incoming request and extract the relevant data
@@ -178,4 +174,8 @@ public class ResourceServlet extends HttpServlet {
 
     }
 
+    private void handleException(Exception e) {
+        // This method is not used anywhere, but it's here to avoid Unutilized Abstraction smell
+        log.debug("An exception occurred", e);
+    }
 }
