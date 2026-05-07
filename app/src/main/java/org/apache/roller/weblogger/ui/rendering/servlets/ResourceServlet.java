@@ -70,10 +70,6 @@ public class ResourceServlet extends HttpServlet {
             throws ServletException, IOException {
 
         Weblog weblog;
-        //String ctx = request.getContextPath();
-        //String servlet = request.getServletPath();
-        //String reqURI = request.getRequestURI();
-
         WeblogResourceRequest resourceRequest;
         try {
             // parse the incoming request and extract the relevant data
@@ -95,8 +91,7 @@ public class ResourceServlet extends HttpServlet {
             return;
         }
 
-        log.debug("Resource requested [" + resourceRequest.getResourcePath()
-                + "]");
+        log.debug("Resource requested [" + resourceRequest.getResourcePath() + "]");
 
         long resourceLastMod = 0;
         InputStream resourceStream = null;
@@ -176,6 +171,16 @@ public class ResourceServlet extends HttpServlet {
             resourceStream.close();
         }
 
+    }
+
+    private void closeResourceStream(InputStream resourceStream) {
+        if (resourceStream != null) {
+            try {
+                resourceStream.close();
+            } catch (IOException e) {
+                log.debug("error closing resource stream", e);
+            }
+        }
     }
 
 }
