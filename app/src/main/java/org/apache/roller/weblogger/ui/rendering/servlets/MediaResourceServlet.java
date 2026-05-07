@@ -52,10 +52,8 @@ public class MediaResourceServlet extends HttpServlet {
 
     @Override
     public void init(ServletConfig config) throws ServletException {
-
         super.init(config);
         log.info("Initializing ResourceServlet");
-
     }
 
     /**
@@ -65,100 +63,109 @@ public class MediaResourceServlet extends HttpServlet {
     public void doGet(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
 
-        MediaFileManager mfMgr = WebloggerFactory.getWeblogger()
-                .getMediaFileManager();
-
-        Weblog weblog;
-
-        WeblogMediaResourceRequest resourceRequest;
         try {
-            // parse the incoming request and extract the relevant data
-            resourceRequest = new WeblogMediaResourceRequest(request);
+            WeblogMediaResourceRequest resourceRequest = parseRequest(request);
+            Weblog weblog = resourceRequest.getWeblog();
 
-            weblog = resourceRequest.getWeblog();
             if (weblog == null) {
                 throw new WebloggerException("unable to lookup weblog: "
                         + resourceRequest.getWeblogHandle());
             }
 
+            serveMediaResource(request, response, resourceRequest, weblog);
         } catch (Exception e) {
-            // invalid resource request or weblog doesn't exist
-            log.debug("error creating weblog resource request", e);
-            response.sendError(HttpServletResponse.SC_NOT_FOUND);
-            return;
+            handleException(e, response);
         }
+    }
 
-        long resourceLastMod;
-        InputStream resourceStream = null;
-        MediaFile mediaFile;
-
+    private WeblogMediaResourceRequest parseRequest(HttpServletRequest request) {
         try {
-            mediaFile = mfMgr.getMediaFile(resourceRequest.getResourceId(),
-                    true);
-            resourceLastMod = mediaFile.getLastModified();
+            return new WeblogMediaResourceRequest(request);
+        } catch (Exception e) {
+            log.debug("error creating weblog resource request", e);
+            throw new RuntimeException("Invalid resource request", e);
+        }
+    }
 
-        } catch (Exception ex) {
-            // still not found? then we don't have it, 404.
-            log.debug("Unable to get resource", ex);
+    private void serveMediaResource(HttpServletRequest request, HttpServletResponse response,
+            WeblogMediaResourceRequest resourceRequest, Weblog weblog)
+            throws ServletException, IOException {
+
+        MediaFileManager mfMgr = WebloggerFactory.getWeblogger().getMediaFileManager();
+        MediaFile mediaFile = getMediaFile(mfMgr, resourceRequest.getResourceId());
+
+        if (mediaFile == null) {
             response.sendError(HttpServletResponse.SC_NOT_FOUND);
             return;
         }
 
-        // Respond with 304 Not Modified if it is not modified.
-        if (ModDateHeaderUtil.respondIfNotModified(request, response,
-                resourceLastMod, resourceRequest.getDeviceType())) {
+        long resourceLastMod = mediaFile.getLastModified();
+
+        if (ModDateHeaderUtil.respondIfNotModified(request, response, resourceLastMod,
+                resourceRequest.getDeviceType())) {
             return;
         } else {
-            // set last-modified date
             ModDateHeaderUtil.setLastModifiedHeader(response, resourceLastMod,
                     resourceRequest.getDeviceType());
         }
 
-        // set the content type based on whatever is in our web.xml mime defs
-        if (resourceRequest.isThumbnail()) {
-            response.setContentType("image/png");
-            try {
-                resourceStream = mediaFile.getThumbnailInputStream();
-            } catch (Exception e) {
-                if (log.isDebugEnabled()) {
-                    log.debug(
-                            "ERROR loading thumbnail for " + mediaFile.getId(),
-                            e);
-                } else {
-                    log.warn("ERROR loading thumbnail for " + mediaFile.getId());
-                }
-            }
-        }
-
+        InputStream resourceStream = getInputStream(mediaFile, resourceRequest);
         if (resourceStream == null) {
-            response.setContentType(mediaFile.getContentType());
-            resourceStream = mediaFile.getInputStream();
+            response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+            return;
         }
 
-        OutputStream out;
-        try {
-            // ok, lets serve up the file
+        try (OutputStream out = response.getOutputStream()) {
             byte[] buf = new byte[RollerConstants.EIGHT_KB_IN_BYTES];
             int length;
-            out = response.getOutputStream();
             while ((length = resourceStream.read(buf)) > 0) {
                 out.write(buf, 0, length);
             }
-
-            // close output stream
-            out.close();
-
-        } catch (Exception ex) {
-            log.error("ERROR", ex);
-            if (!response.isCommitted()) {
-                response.reset();
-                response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-            }
         } finally {
-            // make sure stream to resource file is closed
             resourceStream.close();
         }
-
     }
 
+    private MediaFile getMediaFile(MediaFileManager mfMgr, String resourceId) {
+        try {
+            return mfMgr.getMediaFile(resourceId, true);
+        } catch (Exception ex) {
+            log.debug("Unable to get resource", ex);
+            return null;
+        }
+    }
+
+    private InputStream getInputStream(MediaFile mediaFile, WeblogMediaResourceRequest resourceRequest) {
+        try {
+            if (resourceRequest.isThumbnail()) {
+                return mediaFile.getThumbnailInputStream();
+            } else {
+                return mediaFile.getInputStream();
+            }
+        } catch (Exception e) {
+            if (log.isDebugEnabled()) {
+                log.debug("ERROR loading thumbnail for " + mediaFile.getId(), e);
+            } else {
+                log.warn("ERROR loading thumbnail for " + mediaFile.getId());
+            }
+            return null;
+        }
+    }
+
+    private void handleException(Exception e, HttpServletResponse response) {
+        log.debug("error creating weblog resource request", e);
+        try {
+            response.sendError(HttpServletResponse.SC_NOT_FOUND);
+        } catch (IOException ex) {
+            log.error("ERROR", ex);
+            if (!response.isCommitted()) {
+                try {
+                    response.reset();
+                    response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+                } catch (IOException ex1) {
+                    log.error("ERROR", ex1);
+                }
+            }
+        }
+    }
 }
