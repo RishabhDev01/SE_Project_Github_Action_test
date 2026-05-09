@@ -183,12 +183,12 @@ public class SearchServlet extends HttpServlet {
 
             // Load models for pages
             String searchModels = WebloggerConfig.getProperty("rendering.searchModels");
-            ModelLoader.loadModels(searchModels, model, initData, true);
+            loadModels(searchModels, model, initData);
 
             // Load special models for site-wide blog
             if (WebloggerRuntimeConfig.isSiteWideWeblog(weblog.getHandle())) {
                 String siteModels = WebloggerConfig.getProperty("rendering.siteModels");
-                ModelLoader.loadModels(siteModels, model, initData, true);
+                loadModels(siteModels, model, initData);
             }
 
         } catch (WebloggerException ex) {
@@ -247,4 +247,7 @@ public class SearchServlet extends HttpServlet {
         log.debug("Exiting");
     }
 
+    private void loadModels(String models, Map<String, Object> model, Map<String, Object> initData) throws WebloggerException {
+        ModelLoader.loadModels(models, model, initData, true);
+    }
 }
