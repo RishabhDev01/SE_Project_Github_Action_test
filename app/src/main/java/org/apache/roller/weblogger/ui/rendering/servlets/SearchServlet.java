@@ -61,19 +61,15 @@ public class SearchServlet extends HttpServlet {
     private static final Log log = LogFactory.getLog(SearchServlet.class);
 
     // Development theme reloading
-    Boolean themeReload = false;
+    private Boolean themeReload;
 
     /**
      * Init method for this servlet
      */
     @Override
     public void init(ServletConfig servletConfig) throws ServletException {
-
         super.init(servletConfig);
-
         log.info("Initializing SearchServlet");
-
-        // Development theme reloading
         themeReload = WebloggerConfig.getBooleanProperty("themes.reload.mode");
     }
 
@@ -83,168 +79,110 @@ public class SearchServlet extends HttpServlet {
     @Override
     public void doGet(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
-
         log.debug("Entering");
-
-        Weblog weblog;
-        WeblogSearchRequest searchRequest;
-
-        // first off lets parse the incoming request and validate it
         try {
-            searchRequest = new WeblogSearchRequest(request);
-
-            // now make sure the specified weblog really exists
-            weblog = searchRequest.getWeblog();
+            WeblogSearchRequest searchRequest = createSearchRequest(request);
+            Weblog weblog = searchRequest.getWeblog();
             if (weblog == null) {
                 response.sendError(HttpServletResponse.SC_BAD_REQUEST, "Weblog not found");
                 return;
             }
+            handleThemeReload(weblog);
+            WeblogPageRequest pageRequest = createPageRequest(searchRequest);
+            Map<String, Object> model = createModel(pageRequest, searchRequest);
+            Renderer renderer = getRenderer(model, pageRequest, searchRequest);
+            CachedContent rendererOutput = renderContent(model, renderer);
+            flushResponse(response, rendererOutput);
         } catch (Exception e) {
-            // invalid search request format or weblog doesn't exist
-            log.debug("error creating weblog search request", e);
-            response.sendError(HttpServletResponse.SC_NOT_FOUND);
-            return;
+            log.error("Error handling GET request", e);
+            response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
         }
+        log.debug("Exiting");
+    }
 
-        // Development only. Reload if theme has been modified
+    private WeblogSearchRequest createSearchRequest(HttpServletRequest request) throws Exception {
+        WeblogSearchRequest searchRequest = new WeblogSearchRequest(request);
+        Weblog weblog = searchRequest.getWeblog();
+        if (weblog == null) {
+            throw new Exception("Weblog not found");
+        }
+        return searchRequest;
+    }
+
+    private void handleThemeReload(Weblog weblog) {
         if (themeReload && !weblog.getEditorTheme().equals(WeblogTheme.CUSTOM)) {
-
             try {
                 ThemeManager manager = WebloggerFactory.getWeblogger().getThemeManager();
                 boolean reloaded = manager.reLoadThemeFromDisk(weblog.getEditorTheme());
                 if (reloaded) {
-                    if (WebloggerRuntimeConfig.isSiteWideWeblog(searchRequest.getWeblogHandle())) {
+                    if (WebloggerRuntimeConfig.isSiteWideWeblog(weblog.getHandle())) {
                         SiteWideCache.getInstance().clear();
                     } else {
                         WeblogPageCache.getInstance().clear();
                     }
                     I18nMessages.reloadBundle(weblog.getLocaleInstance());
                 }
-
             } catch (Exception ex) {
                 log.error("ERROR - reloading theme " + ex);
             }
         }
-
-        // do we need to force a specific locale for the request?
-        if (searchRequest.getLocale() == null && !weblog.isShowAllLangs()) {
-            searchRequest.setLocale(weblog.getLocale());
-        }
-
-        // lookup template to use for rendering
-        ThemeTemplate page = null;
-        try {
-            // try looking for a specific search page
-            page = weblog.getTheme().getTemplateByAction(ThemeTemplate.ComponentType.SEARCH);
-
-            // if not found then fall back on default page
-            if (page == null) {
-                page = weblog.getTheme().getDefaultTemplate();
-            }
-
-            // if still null then that's a problem
-            if (page == null) {
-                throw new WebloggerException("Could not lookup default page for weblog " + weblog.getHandle());
-            }
-        } catch (Exception e) {
-            log.error("Error getting default page for weblog " + weblog.getHandle(), e);
-        }
-
-        // set the content type
-        response.setContentType("text/html; charset=utf-8");
-
-        // looks like we need to render content
-        Map<String, Object> model = new HashMap<>();
-        try {
-            PageContext pageContext = JspFactory.getDefaultFactory()
-                    .getPageContext(this, request, response, "", false, RollerConstants.EIGHT_KB_IN_BYTES, true);
-
-            // this is a little hacky, but nothing we can do about it
-            // we need the 'weblogRequest' to be a pageRequest so other models
-            // are properly loaded, which means that searchRequest needs its
-            // own custom initData property aside from the standard
-            // weblogRequest.
-            // possible better approach is make searchRequest extend
-            // pageRequest.
-            WeblogPageRequest pageRequest = new WeblogPageRequest();
-            pageRequest.setWeblogHandle(searchRequest.getWeblogHandle());
-            pageRequest.setWeblogCategoryName(searchRequest.getWeblogCategoryName());
-            pageRequest.setLocale(searchRequest.getLocale());
-            pageRequest.setDeviceType(searchRequest.getDeviceType());
-            pageRequest.setAuthenticUser(searchRequest.getAuthenticUser());
-
-            // populate the rendering model
-            Map<String, Object> initData = new HashMap<>();
-            initData.put("request", request);
-            initData.put("pageContext", pageContext);
-            initData.put("parsedRequest", pageRequest);
-            initData.put("searchRequest", searchRequest);
-            initData.put("urlStrategy", WebloggerFactory.getWeblogger().getUrlStrategy());
-
-            // Load models for pages
-            String searchModels = WebloggerConfig.getProperty("rendering.searchModels");
-            ModelLoader.loadModels(searchModels, model, initData, true);
-
-            // Load special models for site-wide blog
-            if (WebloggerRuntimeConfig.isSiteWideWeblog(weblog.getHandle())) {
-                String siteModels = WebloggerConfig.getProperty("rendering.siteModels");
-                ModelLoader.loadModels(siteModels, model, initData, true);
-            }
-
-        } catch (WebloggerException ex) {
-            log.error("Error loading model objects for page", ex);
-
-            if (!response.isCommitted()) {
-                response.reset();
-            }
-            response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-            return;
-        }
-
-        // lookup Renderer we are going to use
-        Renderer renderer;
-        try {
-            log.debug("Looking up renderer");
-            renderer = RendererManager.getRenderer(page, searchRequest.getDeviceType());
-        } catch (Exception e) {
-            // nobody wants to render my content :(
-            log.error("Couldn't find renderer for rsd template", e);
-
-            if (!response.isCommitted()) {
-                response.reset();
-            }
-            response.sendError(HttpServletResponse.SC_NOT_FOUND);
-            return;
-        }
-
-        // render content
-        CachedContent rendererOutput = new CachedContent(RollerConstants.FOUR_KB_IN_BYTES);
-        try {
-            log.debug("Doing rendering");
-            renderer.render(model, rendererOutput.getCachedWriter());
-
-            // flush rendered output and close
-            rendererOutput.flush();
-            rendererOutput.close();
-        } catch (Exception e) {
-            // bummer, error during rendering
-            log.error("Error during rendering for rsd template", e);
-
-            if (!response.isCommitted()) {
-                response.reset();
-            }
-            response.sendError(HttpServletResponse.SC_NOT_FOUND);
-            return;
-        }
-
-        // post rendering process
-
-        // flush rendered content to response
-        log.debug("Flushing response output");
-        response.setContentLength(rendererOutput.getContent().length);
-        response.getOutputStream().write(rendererOutput.getContent());
-
-        log.debug("Exiting");
     }
 
+    private WeblogPageRequest createPageRequest(WeblogSearchRequest searchRequest) {
+        WeblogPageRequest pageRequest = new WeblogPageRequest();
+        pageRequest.setWeblogHandle(searchRequest.getWeblogHandle());
+        pageRequest.setWeblogCategoryName(searchRequest.getWeblogCategoryName());
+        pageRequest.setLocale(searchRequest.getLocale());
+        pageRequest.setDeviceType(searchRequest.getDeviceType());
+        pageRequest.setAuthenticUser(searchRequest.getAuthenticUser());
+        return pageRequest;
+    }
+
+    private Map<String, Object> createModel(WeblogPageRequest pageRequest, WeblogSearchRequest searchRequest) throws WebloggerException {
+        Map<String, Object> model = new HashMap<>();
+        PageContext pageContext = JspFactory.getDefaultFactory()
+                .getPageContext(this, null, null, "", false, RollerConstants.EIGHT_KB_IN_BYTES, true);
+        Map<String, Object> initData = new HashMap<>();
+        initData.put("request", null);
+        initData.put("pageContext", pageContext);
+        initData.put("parsedRequest", pageRequest);
+        initData.put("searchRequest", searchRequest);
+        initData.put("urlStrategy", WebloggerFactory.getWeblogger().getUrlStrategy());
+        String searchModels = WebloggerConfig.getProperty("rendering.searchModels");
+        ModelLoader.loadModels(searchModels, model, initData, true);
+        if (WebloggerRuntimeConfig.isSiteWideWeblog(pageRequest.getWeblogHandle())) {
+            String siteModels = WebloggerConfig.getProperty("rendering.siteModels");
+            ModelLoader.loadModels(siteModels, model, initData, true);
+        }
+        return model;
+    }
+
+    private Renderer getRenderer(Map<String, Object> model, WeblogPageRequest pageRequest, WeblogSearchRequest searchRequest) throws Exception {
+        ThemeTemplate page = null;
+        try {
+            page = searchRequest.getWeblog().getTheme().getTemplateByAction(ThemeTemplate.ComponentType.SEARCH);
+            if (page == null) {
+                page = searchRequest.getWeblog().getTheme().getDefaultTemplate();
+            }
+            if (page == null) {
+                throw new WebloggerException("Could not lookup default page for weblog " + searchRequest.getWeblogHandle());
+            }
+        } catch (Exception e) {
+            log.error("Error getting default page for weblog " + searchRequest.getWeblogHandle(), e);
+        }
+        return RendererManager.getRenderer(page, pageRequest.getDeviceType());
+    }
+
+    private CachedContent renderContent(Map<String, Object> model, Renderer renderer) throws Exception {
+        CachedContent rendererOutput = new CachedContent(RollerConstants.FOUR_KB_IN_BYTES);
+        renderer.render(model, rendererOutput.getCachedWriter());
+        rendererOutput.flush();
+        rendererOutput.close();
+        return rendererOutput;
+    }
+
+    private void flushResponse(HttpServletResponse response, CachedContent rendererOutput) throws IOException {
+        response.setContentLength(rendererOutput.getContent().length);
+        response.getOutputStream().write(rendererOutput.getContent());
+    }
 }
