@@ -79,9 +79,6 @@ public class PlanetFeedServlet extends HttpServlet {
 
         log.debug("Entering");
 
-        PlanetManager planet = WebloggerFactory.getWeblogger()
-                .getPlanetManager();
-
         PlanetRequest planetRequest = null;
         try {
             planetRequest = new PlanetRequest(request);
@@ -121,7 +118,7 @@ public class PlanetFeedServlet extends HttpServlet {
 
         // cached content checking
         String cacheKey = PlanetCache.CACHE_ID + ":"
-                + this.generateKey(planetRequest);
+                + generateKey(planetRequest);
         CachedContent entry = (CachedContent) planetCache.get(cacheKey);
         if (entry != null) {
             response.setContentLength(entry.getContent().length);
@@ -134,6 +131,8 @@ public class PlanetFeedServlet extends HttpServlet {
         try {
 
             // populate the rendering model
+            PlanetManager planet = WebloggerFactory.getWeblogger()
+                    .getPlanetManager();
             if (request.getParameter("group") != null) {
                 Planet planetObject = planet.getWeblogger("default");
                 model.put(
