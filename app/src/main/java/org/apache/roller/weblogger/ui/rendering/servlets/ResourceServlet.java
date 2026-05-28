@@ -69,17 +69,12 @@ public class ResourceServlet extends HttpServlet {
     public void doGet(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
 
-        Weblog weblog;
-        //String ctx = request.getContextPath();
-        //String servlet = request.getServletPath();
-        //String reqURI = request.getRequestURI();
-
         WeblogResourceRequest resourceRequest;
         try {
             // parse the incoming request and extract the relevant data
             resourceRequest = new WeblogResourceRequest(request);
 
-            weblog = resourceRequest.getWeblog();
+            Weblog weblog = resourceRequest.getWeblog();
             if (weblog == null) {
                 throw new WebloggerException("unable to lookup weblog: "
                         + resourceRequest.getWeblogHandle());
@@ -95,15 +90,14 @@ public class ResourceServlet extends HttpServlet {
             return;
         }
 
-        log.debug("Resource requested [" + resourceRequest.getResourcePath()
-                + "]");
+        log.debug("Resource requested [" + resourceRequest.getResourcePath() + "]");
 
         long resourceLastMod = 0;
         InputStream resourceStream = null;
 
         // first see if resource comes from weblog's shared theme
         try {
-            WeblogTheme weblogTheme = weblog.getTheme();
+            WeblogTheme weblogTheme = resourceRequest.getWeblog().getTheme();
             if (weblogTheme != null) {
                 ThemeResource resource = weblogTheme
                         .getResource(resourceRequest.getResourcePath());
@@ -129,7 +123,7 @@ public class ResourceServlet extends HttpServlet {
             try {
                 MediaFileManager mmgr = WebloggerFactory.getWeblogger()
                         .getMediaFileManager();
-                MediaFile mf = mmgr.getMediaFileByOriginalPath(weblog,
+                MediaFile mf = mmgr.getMediaFileByOriginalPath(resourceRequest.getWeblog(),
                         resourceRequest.getResourcePath());
                 resourceLastMod = mf.getLastModified();
                 resourceStream = mf.getInputStream();
