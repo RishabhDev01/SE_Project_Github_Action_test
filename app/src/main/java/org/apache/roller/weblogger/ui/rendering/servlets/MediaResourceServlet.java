@@ -156,7 +156,9 @@ public class MediaResourceServlet extends HttpServlet {
             }
         } finally {
             // make sure stream to resource file is closed
-            resourceStream.close();
+            if (resourceStream != null) {
+                resourceStream.close();
+            }
         }
 
     }
