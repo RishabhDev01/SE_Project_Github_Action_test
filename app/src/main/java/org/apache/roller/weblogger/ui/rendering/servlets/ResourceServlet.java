@@ -70,10 +70,6 @@ public class ResourceServlet extends HttpServlet {
             throws ServletException, IOException {
 
         Weblog weblog;
-        //String ctx = request.getContextPath();
-        //String servlet = request.getServletPath();
-        //String reqURI = request.getRequestURI();
-
         WeblogResourceRequest resourceRequest;
         try {
             // parse the incoming request and extract the relevant data
@@ -148,9 +144,15 @@ public class ResourceServlet extends HttpServlet {
             }
         }
 
+        serveResource(request, response, resourceLastMod, resourceStream, resourceRequest);
+    }
+
+    private void serveResource(HttpServletRequest request, HttpServletResponse response, long resourceLastMod, InputStream resourceStream, WeblogResourceRequest resourceRequest)
+            throws ServletException, IOException {
         // Respond with 304 Not Modified if it is not modified.
         if (ModDateHeaderUtil.respondIfNotModified(request, response,
                 resourceLastMod, resourceRequest.getDeviceType())) {
+            resourceStream.close();
             return;
         } else {
             // set last-modified date
@@ -175,7 +177,6 @@ public class ResourceServlet extends HttpServlet {
             // make sure stream to resource file is closed
             resourceStream.close();
         }
-
     }
 
 }
