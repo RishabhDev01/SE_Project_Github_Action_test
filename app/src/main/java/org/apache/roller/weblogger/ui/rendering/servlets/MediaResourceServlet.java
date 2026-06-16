@@ -135,6 +135,11 @@ public class MediaResourceServlet extends HttpServlet {
             resourceStream = mediaFile.getInputStream();
         }
 
+        serveResourceStream(request, response, resourceStream);
+    }
+
+    private void serveResourceStream(HttpServletRequest request, HttpServletResponse response,
+            InputStream resourceStream) throws IOException {
         OutputStream out;
         try {
             // ok, lets serve up the file
@@ -158,7 +163,6 @@ public class MediaResourceServlet extends HttpServlet {
             // make sure stream to resource file is closed
             resourceStream.close();
         }
-
     }
 
 }
