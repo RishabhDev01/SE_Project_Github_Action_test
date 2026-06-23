@@ -44,7 +44,6 @@ import org.apache.struts2.dispatcher.Parameter;
 import org.apache.struts2.interceptor.HttpParametersAware;
 import org.apache.struts2.interceptor.ServletRequestAware;
 
-
 /**
  * Action which handles editing of global configuration.
  */
@@ -151,78 +150,58 @@ public class GlobalConfig extends UIAction implements HttpParametersAware, Servl
     /**
      * Save global properties.
      */
-    public String save() {
+    public String save() throws WebloggerException {
         if (!"POST".equals(httpMethod)) {
             return ERROR;
         }
 
         // only set values for properties that are already defined
-        RuntimeConfigProperty updProp;
-        String incomingProp;
         for (String propName : getProperties().keySet()) {
-            updProp = getProperties().get(propName);
-            incomingProp = this.getParameter(updProp.getName());
+            RuntimeConfigProperty updProp = getProperties().get(propName);
+            PropertyDef propertyDef = getGlobalConfigDef().getPropertyDef(propName);
 
-            PropertyDef propertyDef = globalConfigDef.getPropertyDef( propName );
-            if ( propertyDef == null) {
-                // we're only processing defined properties, i.e. ones shown in the UI
+            if (propertyDef == null) {
                 continue;
             }
 
-            if ( propertyDef.getType().equals("boolean") ) {
+            String incomingProp = getParameter(updProp.getName());
 
-                try {
-                    if (incomingProp == null) {
-                        updProp.setValue("false");
-                    } else {
+            if (propertyDef.getType().equals("boolean")) {
+                if (incomingProp == null) {
+                    updProp.setValue("false");
+                } else {
+                    try {
                         boolean value = Boolean.parseBoolean(incomingProp);
                         updProp.setValue(Boolean.toString(value));
+                    } catch (Exception nfe) {
+                        String propDesc = bundle.getString(propertyDef.getKey());
+                        addError("ConfigForm.invalidBooleanProperty", Arrays.asList(propDesc, propName));
                     }
-                    log.debug("Set boolean " + propName + " = " + incomingProp);
-                } catch ( Exception nfe ) {
-                    String propDesc = bundle.getString( propertyDef.getKey() );
-                    addError("ConfigForm.invalidBooleanProperty",
-                            Arrays.asList(propDesc, propName));
                 }
-
-            } else if ( incomingProp != null && propertyDef.getType().equals("integer") ) {
-
+            } else if (propertyDef.getType().equals("integer") && incomingProp != null) {
                 try {
                     Integer.parseInt(incomingProp);
                     updProp.setValue(incomingProp);
-                    log.debug("Set integer " + propName + " = " + incomingProp);
-                } catch ( NumberFormatException nfe ) {
-                    String propDesc = bundle.getString( propertyDef.getKey() );
-                    addError("ConfigForm.invalidIntegerProperty",
-                            Arrays.asList(propDesc, propName));
+                } catch (NumberFormatException nfe) {
+                    String propDesc = bundle.getString(propertyDef.getKey());
+                    addError("ConfigForm.invalidIntegerProperty", Arrays.asList(propDesc, propName));
                 }
-
-            } else if ( incomingProp != null && propertyDef.getType().equals("float") ) {
-
+            } else if (propertyDef.getType().equals("float") && incomingProp != null) {
                 try {
                     Float.parseFloat(incomingProp);
                     updProp.setValue(incomingProp);
-                    log.debug("Set float " + propName + " = " + incomingProp);
-                } catch ( NumberFormatException nfe ) {
+                } catch (NumberFormatException nfe) {
                     String propDesc = bundle.getString(propertyDef.getKey());
-                    addError("ConfigForm.invalidFloatProperty",
-                        Arrays.asList(propDesc, propName));
+                    addError("ConfigForm.invalidFloatProperty", Arrays.asList(propDesc, propName));
                 }
-
-            } else if ( incomingProp != null ){
-                updProp.setValue( incomingProp.trim() );
-                log.debug("Set something " + propName + " = " + incomingProp);
-
-            } else if ( propertyDef.getName().equals("users.comments.plugins") ) {
-                // not a problem
-
-            } else {
+            } else if (incomingProp != null) {
+                updProp.setValue(incomingProp.trim());
+            } else if (!propertyDef.getName().equals("users.comments.plugins")) {
                 addError("ConfigForm.invalidProperty", propName);
             }
-
         }
 
-        if ( this.hasActionErrors() ) {
+        if (this.hasActionErrors()) {
             return ERROR;
         }
 
@@ -234,19 +213,12 @@ public class GlobalConfig extends UIAction implements HttpParametersAware, Servl
         RuntimeConfigProperty prop = getProperties().get("users.comments.plugins");
         prop.setValue(enabledPlugins);
 
-        try {
-            // save 'em and flush
-            PropertiesManager mgr = WebloggerFactory.getWeblogger().getPropertiesManager();
-            mgr.saveProperties(getProperties());
-            WebloggerFactory.getWeblogger().flush();
+        PropertiesManager mgr = WebloggerFactory.getWeblogger().getPropertiesManager();
+        mgr.saveProperties(getProperties());
+        WebloggerFactory.getWeblogger().flush();
 
-            // notify user of our success
-            addMessage("generic.changes.saved");
-
-        } catch (WebloggerException ex) {
-            log.error("Error saving roller properties", ex);
-            addError("generic.error.check.logs");
-        }
+        // notify user of our success
+        addMessage("generic.changes.saved");
 
         return SUCCESS;
     }
