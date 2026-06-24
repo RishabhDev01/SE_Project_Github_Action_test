@@ -69,104 +69,30 @@ public class PreviewResourceServlet extends HttpServlet {
     public void doGet(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
 
-        Weblog weblog;
-
-        WeblogPreviewResourceRequest resourceRequest;
-        try {
-            // parse the incoming request and extract the relevant data
-            resourceRequest = new WeblogPreviewResourceRequest(request);
-
-            weblog = resourceRequest.getWeblog();
-            if (weblog == null) {
-                throw new WebloggerException("unable to lookup weblog: "
-                        + resourceRequest.getWeblogHandle());
-            }
-
-        } catch (Exception e) {
-            // invalid resource request or weblog doesn't exist
-            log.debug("error creating weblog resource request", e);
+        WeblogPreviewResourceRequest resourceRequest = parseRequest(request);
+        if (resourceRequest == null) {
             response.sendError(HttpServletResponse.SC_NOT_FOUND);
             return;
         }
 
-        log.debug("Resource requested [" + resourceRequest.getResourcePath()
-                + "]");
+        log.debug("Resource requested [" + resourceRequest.getResourcePath() + "]");
 
-        long resourceLastMod = 0;
-        InputStream resourceStream = null;
-
-        // first, see if we have a preview theme to operate from
-        if (!StringUtils.isEmpty(resourceRequest.getThemeName())) {
-            Theme theme = resourceRequest.getTheme();
-            ThemeResource resource = theme.getResource(resourceRequest
-                    .getResourcePath());
-            if (resource != null) {
-                resourceLastMod = resource.getLastModified();
-                resourceStream = resource.getInputStream();
-            }
+        Resource resource = findResource(resourceRequest);
+        if (resource == null) {
+            response.sendError(HttpServletResponse.SC_NOT_FOUND);
+            return;
         }
 
-        // second, see if resource comes from weblog's configured shared theme
-        if (resourceStream == null) {
-            try {
-                WeblogTheme weblogTheme = weblog.getTheme();
-                if (weblogTheme != null) {
-                    ThemeResource resource = weblogTheme
-                            .getResource(resourceRequest.getResourcePath());
-                    if (resource != null) {
-                        resourceLastMod = resource.getLastModified();
-                        resourceStream = resource.getInputStream();
-                    }
-                }
-            } catch (Exception ex) {
-                // hmmm, some kind of error getting theme. that's an error.
-                response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-                if(resourceStream != null) {
-                    resourceStream.close();
-                }
-                return;
-            }
-        }
-
-        // if not from theme then see if resource is in weblog's upload dir
-        if (resourceStream == null) {
-            try {
-                MediaFileManager mmgr = WebloggerFactory.getWeblogger()
-                        .getMediaFileManager();
-                MediaFile mf = mmgr.getMediaFileByOriginalPath(weblog,
-                        resourceRequest.getResourcePath());
-                resourceLastMod = mf.getLastModified();
-                resourceStream = mf.getInputStream();
-
-            } catch (Exception ex) {
-                // still not found? then we don't have it, 404.
-                log.debug("Unable to get resource", ex);
-                response.sendError(HttpServletResponse.SC_NOT_FOUND);
-                if(resourceStream != null) {
-                    resourceStream.close();
-                }
-                return;
-            }
-        }
-
-        // Respond with 304 Not Modified if it is not modified.
-        if (ModDateHeaderUtil.respondIfNotModified(request, response,
-                resourceLastMod, resourceRequest.getDeviceType())) {
+        if (ModDateHeaderUtil.respondIfNotModified(request, response, resource.getLastModified(), resourceRequest.getDeviceType())) {
             return;
         } else {
-            // set last-modified date
-            ModDateHeaderUtil.setLastModifiedHeader(response, resourceLastMod,
-                    resourceRequest.getDeviceType());
+            ModDateHeaderUtil.setLastModifiedHeader(response, resource.getLastModified(), resourceRequest.getDeviceType());
         }
 
-        // set the content type based on whatever is in our web.xml mime defs
-        response.setContentType(this.context.getMimeType(resourceRequest
-                .getResourcePath()));
+        response.setContentType(context.getMimeType(resourceRequest.getResourcePath()));
 
-        try {
-            // ok, lets serve up the file
+        try (InputStream resourceStream = resource.getInputStream()) {
             resourceStream.transferTo(response.getOutputStream());
-
         } catch (IOException ex) {
             log.error("Error writing resource file", ex);
             if (!response.isCommitted()) {
@@ -174,7 +100,95 @@ public class PreviewResourceServlet extends HttpServlet {
                 response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
             }
         }
-
     }
 
+    private WeblogPreviewResourceRequest parseRequest(HttpServletRequest request) {
+        try {
+            WeblogPreviewResourceRequest resourceRequest = new WeblogPreviewResourceRequest(request);
+            Weblog weblog = resourceRequest.getWeblog();
+            if (weblog == null) {
+                throw new WebloggerException("unable to lookup weblog: " + resourceRequest.getWeblogHandle());
+            }
+            return resourceRequest;
+        } catch (Exception e) {
+            log.debug("error creating weblog resource request", e);
+            return null;
+        }
+    }
+
+    private Resource findResource(WeblogPreviewResourceRequest resourceRequest) {
+        // first, see if we have a preview theme to operate from
+        if (!StringUtils.isEmpty(resourceRequest.getThemeName())) {
+            Theme theme = resourceRequest.getTheme();
+            ThemeResource resource = theme.getResource(resourceRequest.getResourcePath());
+            if (resource != null) {
+                return new ThemeResourceWrapper(resource);
+            }
+        }
+
+        // second, see if resource comes from weblog's configured shared theme
+        try {
+            WeblogTheme weblogTheme = resourceRequest.getWeblog().getTheme();
+            if (weblogTheme != null) {
+                ThemeResource resource = weblogTheme.getResource(resourceRequest.getResourcePath());
+                if (resource != null) {
+                    return new ThemeResourceWrapper(resource);
+                }
+            }
+        } catch (Exception ex) {
+            log.error("Error getting theme resource", ex);
+            return null;
+        }
+
+        // if not from theme then see if resource is in weblog's upload dir
+        try {
+            MediaFileManager mmgr = WebloggerFactory.getWeblogger().getMediaFileManager();
+            MediaFile mf = mmgr.getMediaFileByOriginalPath(resourceRequest.getWeblog(), resourceRequest.getResourcePath());
+            return new MediaFileWrapper(mf);
+        } catch (Exception ex) {
+            log.debug("Unable to get resource", ex);
+            return null;
+        }
+    }
+
+    private interface Resource {
+        long getLastModified();
+        InputStream getInputStream() throws IOException;
+    }
+
+    private static class ThemeResourceWrapper implements Resource {
+        private final ThemeResource resource;
+
+        public ThemeResourceWrapper(ThemeResource resource) {
+            this.resource = resource;
+        }
+
+        @Override
+        public long getLastModified() {
+            return resource.getLastModified();
+        }
+
+        @Override
+        public InputStream getInputStream() throws IOException {
+            return resource.getInputStream();
+        }
+    }
+
+    private static class MediaFileWrapper implements Resource {
+        private final MediaFile mediaFile;
+
+        public MediaFileWrapper(MediaFile mediaFile) {
+            this.mediaFile = mediaFile;
+        }
+
+        @Override
+        public long getLastModified() {
+            return mediaFile.getLastModified();
+        }
+
+        @Override
+        public InputStream getInputStream() throws IOException {
+            return mediaFile.getInputStream();
+        }
+    }
 }
