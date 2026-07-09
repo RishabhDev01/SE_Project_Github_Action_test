@@ -135,30 +135,19 @@ public class MediaResourceServlet extends HttpServlet {
             resourceStream = mediaFile.getInputStream();
         }
 
-        OutputStream out;
-        try {
+        try (OutputStream out = response.getOutputStream(); InputStream resourceInputStream = resourceStream) {
             // ok, lets serve up the file
             byte[] buf = new byte[RollerConstants.EIGHT_KB_IN_BYTES];
             int length;
-            out = response.getOutputStream();
-            while ((length = resourceStream.read(buf)) > 0) {
+            while ((length = resourceInputStream.read(buf)) > 0) {
                 out.write(buf, 0, length);
             }
-
-            // close output stream
-            out.close();
-
         } catch (Exception ex) {
             log.error("ERROR", ex);
             if (!response.isCommitted()) {
                 response.reset();
                 response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
             }
-        } finally {
-            // make sure stream to resource file is closed
-            resourceStream.close();
         }
-
     }
-
 }

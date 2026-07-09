@@ -173,8 +173,13 @@ public class PreviewResourceServlet extends HttpServlet {
                 response.reset();
                 response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
             }
+        } finally {
+            try {
+                resourceStream.close();
+            } catch (IOException e) {
+                log.error("Error closing resource input stream", e);
+            }
         }
-
     }
 
 }
