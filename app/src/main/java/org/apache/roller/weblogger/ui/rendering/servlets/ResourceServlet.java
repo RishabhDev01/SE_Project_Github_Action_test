@@ -69,113 +69,153 @@ public class ResourceServlet extends HttpServlet {
     public void doGet(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
 
-        Weblog weblog;
-        //String ctx = request.getContextPath();
-        //String servlet = request.getServletPath();
-        //String reqURI = request.getRequestURI();
-
-        WeblogResourceRequest resourceRequest;
         try {
-            // parse the incoming request and extract the relevant data
-            resourceRequest = new WeblogResourceRequest(request);
+            WeblogResourceRequest resourceRequest = parseRequest(request);
+            Weblog weblog = resourceRequest.getWeblog();
 
-            weblog = resourceRequest.getWeblog();
             if (weblog == null) {
                 throw new WebloggerException("unable to lookup weblog: "
                         + resourceRequest.getWeblogHandle());
             }
 
-        } catch (Exception e) {
-            // invalid resource request or weblog doesn't exist
-            if (!response.isCommitted()) {
-                response.reset();
-            }
-            log.debug("error creating weblog resource request", e);
-            response.sendError(HttpServletResponse.SC_NOT_FOUND);
-            return;
-        }
+            serveResource(request, response, resourceRequest, weblog);
 
-        log.debug("Resource requested [" + resourceRequest.getResourcePath()
-                + "]");
+        } catch (Exception e) {
+            handleRequestError(request, response, e);
+        }
+    }
+
+    private WeblogResourceRequest parseRequest(HttpServletRequest request) throws Exception {
+        WeblogResourceRequest resourceRequest = new WeblogResourceRequest(request);
+        log.debug("Resource requested [" + resourceRequest.getResourcePath() + "]");
+        return resourceRequest;
+    }
+
+    private void serveResource(HttpServletRequest request, HttpServletResponse response, WeblogResourceRequest resourceRequest, Weblog weblog)
+            throws ServletException, IOException {
 
         long resourceLastMod = 0;
         InputStream resourceStream = null;
 
-        // first see if resource comes from weblog's shared theme
         try {
-            WeblogTheme weblogTheme = weblog.getTheme();
-            if (weblogTheme != null) {
-                ThemeResource resource = weblogTheme
-                        .getResource(resourceRequest.getResourcePath());
-                if (resource != null) {
-                    resourceLastMod = resource.getLastModified();
-                    resourceStream = resource.getInputStream();
-                }
+            resourceStream = getResourceStreamFromTheme(weblog, resourceRequest);
+            if (resourceStream != null) {
+                resourceLastMod = getResourceLastModifiedFromTheme(weblog, resourceRequest);
             }
         } catch (Exception ex) {
-            // hmmm, some kind of error getting theme. that's an error.
-            if (!response.isCommitted()) {
-                response.reset();
-            }
-            response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-            if(resourceStream != null) {
-                resourceStream.close();
-            }
+            handleThemeError(request, response, ex);
             return;
         }
 
-        // if not from theme then see if resource is in weblog's upload dir
         if (resourceStream == null) {
             try {
-                MediaFileManager mmgr = WebloggerFactory.getWeblogger()
-                        .getMediaFileManager();
-                MediaFile mf = mmgr.getMediaFileByOriginalPath(weblog,
-                        resourceRequest.getResourcePath());
-                resourceLastMod = mf.getLastModified();
-                resourceStream = mf.getInputStream();
-
+                resourceStream = getResourceStreamFromUploadDir(weblog, resourceRequest);
+                if (resourceStream != null) {
+                    resourceLastMod = getResourceLastModifiedFromUploadDir(weblog, resourceRequest);
+                }
             } catch (Exception ex) {
-                // still not found? then we don't have it, 404.
-                if (!response.isCommitted()) {
-                    response.reset();
-                }
-                log.debug("Unable to get resource", ex);
-                response.sendError(HttpServletResponse.SC_NOT_FOUND);
-                if(resourceStream != null) {
-                    resourceStream.close();
-                }
+                handleUploadDirError(request, response, ex);
                 return;
             }
         }
 
-        // Respond with 304 Not Modified if it is not modified.
-        if (ModDateHeaderUtil.respondIfNotModified(request, response,
-                resourceLastMod, resourceRequest.getDeviceType())) {
+        if (resourceStream == null) {
+            handleResourceNotFoundError(request, response);
+            return;
+        }
+
+        if (ModDateHeaderUtil.respondIfNotModified(request, response, resourceLastMod, resourceRequest.getDeviceType())) {
             return;
         } else {
-            // set last-modified date
-            ModDateHeaderUtil.setLastModifiedHeader(response, resourceLastMod,
-                    resourceRequest.getDeviceType());
+            ModDateHeaderUtil.setLastModifiedHeader(response, resourceLastMod, resourceRequest.getDeviceType());
         }
 
-        // set the content type based on whatever is in our web.xml mime defs
-        response.setContentType(this.context.getMimeType(resourceRequest
-                .getResourcePath()));
+        response.setContentType(this.context.getMimeType(resourceRequest.getResourcePath()));
 
         try {
-            // ok, lets serve up the file
             resourceStream.transferTo(response.getOutputStream());
-
         } catch (IOException ex) {
-            if (!response.isCommitted()) {
-                response.reset();
-            }
-            response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+            handleResourceTransferError(request, response, ex);
         } finally {
-            // make sure stream to resource file is closed
             resourceStream.close();
         }
-
     }
 
+    private InputStream getResourceStreamFromTheme(Weblog weblog, WeblogResourceRequest resourceRequest) throws Exception {
+        WeblogTheme weblogTheme = weblog.getTheme();
+        if (weblogTheme != null) {
+            ThemeResource resource = weblogTheme.getResource(resourceRequest.getResourcePath());
+            if (resource != null) {
+                return resource.getInputStream();
+            }
+        }
+        return null;
+    }
+
+    private long getResourceLastModifiedFromTheme(Weblog weblog, WeblogResourceRequest resourceRequest) throws Exception {
+        WeblogTheme weblogTheme = weblog.getTheme();
+        if (weblogTheme != null) {
+            ThemeResource resource = weblogTheme.getResource(resourceRequest.getResourcePath());
+            if (resource != null) {
+                return resource.getLastModified();
+            }
+        }
+        return 0;
+    }
+
+    private InputStream getResourceStreamFromUploadDir(Weblog weblog, WeblogResourceRequest resourceRequest) throws Exception {
+        MediaFileManager mmgr = WebloggerFactory.getWeblogger().getMediaFileManager();
+        MediaFile mf = mmgr.getMediaFileByOriginalPath(weblog, resourceRequest.getResourcePath());
+        if (mf != null) {
+            return mf.getInputStream();
+        }
+        return null;
+    }
+
+    private long getResourceLastModifiedFromUploadDir(Weblog weblog, WeblogResourceRequest resourceRequest) throws Exception {
+        MediaFileManager mmgr = WebloggerFactory.getWeblogger().getMediaFileManager();
+        MediaFile mf = mmgr.getMediaFileByOriginalPath(weblog, resourceRequest.getResourcePath());
+        if (mf != null) {
+            return mf.getLastModified();
+        }
+        return 0;
+    }
+
+    private void handleRequestError(HttpServletRequest request, HttpServletResponse response, Exception e) throws ServletException, IOException {
+        if (!response.isCommitted()) {
+            response.reset();
+        }
+        log.debug("error creating weblog resource request", e);
+        response.sendError(HttpServletResponse.SC_NOT_FOUND);
+    }
+
+    private void handleThemeError(HttpServletRequest request, HttpServletResponse response, Exception ex) throws ServletException, IOException {
+        if (!response.isCommitted()) {
+            response.reset();
+        }
+        response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+    }
+
+    private void handleUploadDirError(HttpServletRequest request, HttpServletResponse response, Exception ex) throws ServletException, IOException {
+        if (!response.isCommitted()) {
+            response.reset();
+        }
+        log.debug("Unable to get resource", ex);
+        response.sendError(HttpServletResponse.SC_NOT_FOUND);
+    }
+
+    private void handleResourceNotFoundError(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
+        if (!response.isCommitted()) {
+            response.reset();
+        }
+        log.debug("Resource not found");
+        response.sendError(HttpServletResponse.SC_NOT_FOUND);
+    }
+
+    private void handleResourceTransferError(HttpServletRequest request, HttpServletResponse response, IOException ex) throws ServletException, IOException {
+        if (!response.isCommitted()) {
+            response.reset();
+        }
+        response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+    }
 }
