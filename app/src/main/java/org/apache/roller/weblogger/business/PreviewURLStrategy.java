@@ -27,7 +27,6 @@ import org.apache.roller.weblogger.pojos.Weblog;
 import org.apache.roller.weblogger.pojos.WeblogTheme;
 import org.apache.roller.weblogger.util.URLUtilities;
 
-
 /**
  * A URLStrategy used by the preview rendering system.
  */
@@ -66,10 +65,7 @@ public class PreviewURLStrategy extends MultiWeblogURLStrategy {
             url.append(locale).append('/');
         }
         
-        Map<String, String> params = Collections.emptyMap();
-        if(previewTheme != null) {
-            params = Map.of("theme", URLUtilities.encode(previewTheme));
-        }
+        Map<String, String> params = getPreviewParams();
         
         return url.append(URLUtilities.getQueryString(params)).toString();
     }
@@ -103,10 +99,7 @@ public class PreviewURLStrategy extends MultiWeblogURLStrategy {
             url.append(locale).append('/');
         }
         
-        Map<String, String> params = new HashMap<>();
-        if(previewTheme != null) {
-            params.put("theme", URLUtilities.encode(previewTheme));
-        }
+        Map<String, String> params = getPreviewParams();
         if(previewAnchor != null) {
             params.put("previewEntry", URLUtilities.encode(previewAnchor));
         }
@@ -174,9 +167,7 @@ public class PreviewURLStrategy extends MultiWeblogURLStrategy {
             params.put("page", Integer.toString(pageNum));
         }
         
-        if(previewTheme != null) {
-            params.put("theme", URLUtilities.encode(previewTheme));
-        }
+        params.putAll(getPreviewParams());
 
         return pathinfo.append(URLUtilities.getQueryString(params)).toString();
     }
@@ -215,10 +206,6 @@ public class PreviewURLStrategy extends MultiWeblogURLStrategy {
             pathinfo.append(locale).append('/');
         }
         
-        if(previewTheme != null) {
-            params.put("theme", URLUtilities.encode(previewTheme));
-        }
-        
         if(pageLink != null) {
             pathinfo.append("page/").append(pageLink);
             
@@ -239,6 +226,8 @@ public class PreviewURLStrategy extends MultiWeblogURLStrategy {
             // if there is no page link then this is just a typical collection url
             return getWeblogCollectionURL(weblog, locale, category, dateString, tags, pageNum, absolute);
         }
+        
+        params.putAll(getPreviewParams());
         
         return pathinfo.append(URLUtilities.getQueryString(params)).toString();
     }
@@ -270,12 +259,16 @@ public class PreviewURLStrategy extends MultiWeblogURLStrategy {
             url.append(filePath);
         }
         
-        Map<String, String> params = Collections.emptyMap();
-        if(previewTheme != null && !WeblogTheme.CUSTOM.equals(previewTheme)) {
-            params = Map.of("theme", URLUtilities.encode(previewTheme));
-        }
+        Map<String, String> params = getPreviewParams();
         
         return url.append(URLUtilities.getQueryString(params)).toString();
     }
     
+    private Map<String, String> getPreviewParams() {
+        Map<String, String> params = new HashMap<>();
+        if(previewTheme != null) {
+            params.put("theme", URLUtilities.encode(previewTheme));
+        }
+        return params;
+    }
 }
