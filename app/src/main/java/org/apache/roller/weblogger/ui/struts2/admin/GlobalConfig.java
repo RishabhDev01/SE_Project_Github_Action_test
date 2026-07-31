@@ -44,7 +44,6 @@ import org.apache.struts2.dispatcher.Parameter;
 import org.apache.struts2.interceptor.HttpParametersAware;
 import org.apache.struts2.interceptor.ServletRequestAware;
 
-
 /**
  * Action which handles editing of global configuration.
  */
@@ -77,13 +76,11 @@ public class GlobalConfig extends UIAction implements HttpParametersAware, Servl
     // weblogs for frontpage blog chooser
     private Collection<Weblog> weblogs;
 
-
     public GlobalConfig() {
         this.actionName = "globalConfig";
         this.desiredMenu = "admin";
         this.pageTitle = "configForm.title";
     }
-
 
     @Override
     public boolean isWeblogRequired() {
@@ -94,7 +91,6 @@ public class GlobalConfig extends UIAction implements HttpParametersAware, Servl
     public List<String> requiredGlobalPermissionActions() {
         return Collections.singletonList(GlobalPermission.ADMIN);
     }
-
 
     /**
      * Prepare action by loading runtime properties map.
@@ -132,21 +128,14 @@ public class GlobalConfig extends UIAction implements HttpParametersAware, Servl
         setPluginsList(pmgr.getCommentPlugins());
     }
 
-
     /**
      * Display global properties editor form.
      */
     @Override
     public String execute() {
-
-        // setup array of configured plugins
-        if (!StringUtils.isEmpty(WebloggerRuntimeConfig.getProperty("users.comments.plugins"))) {
-            setCommentPlugins(StringUtils.split(WebloggerRuntimeConfig.getProperty("users.comments.plugins"), ","));
-        }
-
+        setupCommentPlugins();
         return SUCCESS;
     }
-
 
     /**
      * Save global properties.
@@ -156,101 +145,119 @@ public class GlobalConfig extends UIAction implements HttpParametersAware, Servl
             return ERROR;
         }
 
-        // only set values for properties that are already defined
-        RuntimeConfigProperty updProp;
-        String incomingProp;
-        for (String propName : getProperties().keySet()) {
-            updProp = getProperties().get(propName);
-            incomingProp = this.getParameter(updProp.getName());
-
-            PropertyDef propertyDef = globalConfigDef.getPropertyDef( propName );
-            if ( propertyDef == null) {
-                // we're only processing defined properties, i.e. ones shown in the UI
-                continue;
-            }
-
-            if ( propertyDef.getType().equals("boolean") ) {
-
-                try {
-                    if (incomingProp == null) {
-                        updProp.setValue("false");
-                    } else {
-                        boolean value = Boolean.parseBoolean(incomingProp);
-                        updProp.setValue(Boolean.toString(value));
-                    }
-                    log.debug("Set boolean " + propName + " = " + incomingProp);
-                } catch ( Exception nfe ) {
-                    String propDesc = bundle.getString( propertyDef.getKey() );
-                    addError("ConfigForm.invalidBooleanProperty",
-                            Arrays.asList(propDesc, propName));
-                }
-
-            } else if ( incomingProp != null && propertyDef.getType().equals("integer") ) {
-
-                try {
-                    Integer.parseInt(incomingProp);
-                    updProp.setValue(incomingProp);
-                    log.debug("Set integer " + propName + " = " + incomingProp);
-                } catch ( NumberFormatException nfe ) {
-                    String propDesc = bundle.getString( propertyDef.getKey() );
-                    addError("ConfigForm.invalidIntegerProperty",
-                            Arrays.asList(propDesc, propName));
-                }
-
-            } else if ( incomingProp != null && propertyDef.getType().equals("float") ) {
-
-                try {
-                    Float.parseFloat(incomingProp);
-                    updProp.setValue(incomingProp);
-                    log.debug("Set float " + propName + " = " + incomingProp);
-                } catch ( NumberFormatException nfe ) {
-                    String propDesc = bundle.getString(propertyDef.getKey());
-                    addError("ConfigForm.invalidFloatProperty",
-                        Arrays.asList(propDesc, propName));
-                }
-
-            } else if ( incomingProp != null ){
-                updProp.setValue( incomingProp.trim() );
-                log.debug("Set something " + propName + " = " + incomingProp);
-
-            } else if ( propertyDef.getName().equals("users.comments.plugins") ) {
-                // not a problem
-
-            } else {
-                addError("ConfigForm.invalidProperty", propName);
-            }
-
-        }
-
-        if ( this.hasActionErrors() ) {
-            return ERROR;
-        }
-
-        // special handling for comment plugins
-        String enabledPlugins = "";
-        if (getCommentPlugins().length > 0) {
-            enabledPlugins = StringUtils.join(getCommentPlugins(), ",");
-        }
-        RuntimeConfigProperty prop = getProperties().get("users.comments.plugins");
-        prop.setValue(enabledPlugins);
-
         try {
-            // save 'em and flush
-            PropertiesManager mgr = WebloggerFactory.getWeblogger().getPropertiesManager();
-            mgr.saveProperties(getProperties());
-            WebloggerFactory.getWeblogger().flush();
-
-            // notify user of our success
-            addMessage("generic.changes.saved");
-
+            saveProperties();
         } catch (WebloggerException ex) {
             log.error("Error saving roller properties", ex);
             addError("generic.error.check.logs");
+            return ERROR;
         }
 
         return SUCCESS;
     }
 
+    private void setupCommentPlugins() {
+        if (!StringUtils.isEmpty(WebloggerRuntimeConfig.getProperty("users.comments.plugins"))) {
+            setCommentPlugins(StringUtils.split(WebloggerRuntimeConfig.getProperty("users.comments.plugins"), ","));
+        }
+    }
+
+    private void saveProperties() throws WebloggerException {
+        PropertiesManager mgr = WebloggerFactory.getWeblogger().getPropertiesManager();
+        Map<String, RuntimeConfigProperty> updatedProperties = getUpdatedProperties();
+        mgr.saveProperties(updatedProperties);
+        WebloggerFactory.getWeblogger().flush();
+
+        // notify user of our success
+        addMessage("generic.changes.saved");
+    }
+
+    private Map<String, RuntimeConfigProperty> getUpdatedProperties() {
+        Map<String, RuntimeConfigProperty> updatedProperties = new HashMap<>(getProperties());
+
+        for (String propName : getProperties().keySet()) {
+            RuntimeConfigProperty updProp = getProperties().get(propName);
+            PropertyDef propertyDef = globalConfigDef.getPropertyDef(propName);
+
+            if (propertyDef == null) {
+                continue;
+            }
+
+            String incomingProp = getParameter(updProp.getName());
+
+            if (propertyDef.getType().equals("boolean")) {
+                updatedProperties.put(propName, updateBooleanProperty(updProp, incomingProp));
+            } else if (propertyDef.getType().equals("integer")) {
+                updatedProperties.put(propName, updateIntegerProperty(updProp, incomingProp));
+            } else if (propertyDef.getType().equals("float")) {
+                updatedProperties.put(propName, updateFloatProperty(updProp, incomingProp));
+            } else {
+                updatedProperties.put(propName, updateStringProperty(updProp, incomingProp));
+            }
+        }
+
+        // special handling for comment plugins
+        String enabledPlugins = getEnabledPlugins();
+        RuntimeConfigProperty prop = updatedProperties.get("users.comments.plugins");
+        prop.setValue(enabledPlugins);
+
+        return updatedProperties;
+    }
+
+    private RuntimeConfigProperty updateBooleanProperty(RuntimeConfigProperty prop, String value) {
+        if (value == null) {
+            prop.setValue("false");
+        } else {
+            try {
+                boolean boolValue = Boolean.parseBoolean(value);
+                prop.setValue(Boolean.toString(boolValue));
+            } catch (Exception ex) {
+                String propDesc = bundle.getString(prop.getName());
+                addError("ConfigForm.invalidBooleanProperty", Arrays.asList(propDesc, prop.getName()));
+            }
+        }
+        return prop;
+    }
+
+    private RuntimeConfigProperty updateIntegerProperty(RuntimeConfigProperty prop, String value) {
+        if (value != null) {
+            try {
+                Integer.parseInt(value);
+                prop.setValue(value);
+            } catch (NumberFormatException ex) {
+                String propDesc = bundle.getString(prop.getName());
+                addError("ConfigForm.invalidIntegerProperty", Arrays.asList(propDesc, prop.getName()));
+            }
+        }
+        return prop;
+    }
+
+    private RuntimeConfigProperty updateFloatProperty(RuntimeConfigProperty prop, String value) {
+        if (value != null) {
+            try {
+                Float.parseFloat(value);
+                prop.setValue(value);
+            } catch (NumberFormatException ex) {
+                String propDesc = bundle.getString(prop.getName());
+                addError("ConfigForm.invalidFloatProperty", Arrays.asList(propDesc, prop.getName()));
+            }
+        }
+        return prop;
+    }
+
+    private RuntimeConfigProperty updateStringProperty(RuntimeConfigProperty prop, String value) {
+        if (value != null) {
+            prop.setValue(value.trim());
+        }
+        return prop;
+    }
+
+    private String getEnabledPlugins() {
+        if (getCommentPlugins().length > 0) {
+            return StringUtils.join(getCommentPlugins(), ",");
+        }
+        return "";
+    }
 
     @Override
     public void setParameters(HttpParameters parameters) {
@@ -269,7 +276,6 @@ public class GlobalConfig extends UIAction implements HttpParametersAware, Servl
     private String getParameter(String key) {
         return this.params.get(key).getValue();
     }
-
 
     public Map<String, RuntimeConfigProperty> getProperties() {
         return properties;
