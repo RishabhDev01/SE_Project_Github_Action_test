@@ -149,6 +149,11 @@ public class PreviewResourceServlet extends HttpServlet {
             }
         }
 
+        serveResource(request, response, resourceRequest, resourceLastMod, resourceStream);
+
+    }
+
+    private void serveResource(HttpServletRequest request, HttpServletResponse response, WeblogPreviewResourceRequest resourceRequest, long resourceLastMod, InputStream resourceStream) throws IOException {
         // Respond with 304 Not Modified if it is not modified.
         if (ModDateHeaderUtil.respondIfNotModified(request, response,
                 resourceLastMod, resourceRequest.getDeviceType())) {
@@ -174,7 +179,6 @@ public class PreviewResourceServlet extends HttpServlet {
                 response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
             }
         }
-
     }
 
 }
