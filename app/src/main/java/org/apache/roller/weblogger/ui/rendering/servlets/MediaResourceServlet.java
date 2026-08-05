@@ -88,21 +88,18 @@ public class MediaResourceServlet extends HttpServlet {
             return;
         }
 
-        long resourceLastMod;
-        InputStream resourceStream = null;
         MediaFile mediaFile;
-
         try {
             mediaFile = mfMgr.getMediaFile(resourceRequest.getResourceId(),
                     true);
-            resourceLastMod = mediaFile.getLastModified();
-
         } catch (Exception ex) {
             // still not found? then we don't have it, 404.
             log.debug("Unable to get resource", ex);
             response.sendError(HttpServletResponse.SC_NOT_FOUND);
             return;
         }
+
+        long resourceLastMod = mediaFile.getLastModified();
 
         // Respond with 304 Not Modified if it is not modified.
         if (ModDateHeaderUtil.respondIfNotModified(request, response,
@@ -114,33 +111,33 @@ public class MediaResourceServlet extends HttpServlet {
                     resourceRequest.getDeviceType());
         }
 
-        // set the content type based on whatever is in our web.xml mime defs
-        if (resourceRequest.isThumbnail()) {
-            response.setContentType("image/png");
-            try {
+        InputStream resourceStream;
+        try {
+            if (resourceRequest.isThumbnail()) {
                 resourceStream = mediaFile.getThumbnailInputStream();
-            } catch (Exception e) {
-                if (log.isDebugEnabled()) {
-                    log.debug(
-                            "ERROR loading thumbnail for " + mediaFile.getId(),
-                            e);
-                } else {
-                    log.warn("ERROR loading thumbnail for " + mediaFile.getId());
-                }
+                response.setContentType("image/png");
+            } else {
+                resourceStream = mediaFile.getInputStream();
+                response.setContentType(mediaFile.getContentType());
             }
-        }
-
-        if (resourceStream == null) {
-            response.setContentType(mediaFile.getContentType());
-            resourceStream = mediaFile.getInputStream();
+        } catch (Exception e) {
+            if (log.isDebugEnabled()) {
+                log.debug(
+                        "ERROR loading thumbnail for " + mediaFile.getId(),
+                        e);
+            } else {
+                log.warn("ERROR loading thumbnail for " + mediaFile.getId());
+            }
+            response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+            return;
         }
 
         OutputStream out;
         try {
             // ok, lets serve up the file
+            out = response.getOutputStream();
             byte[] buf = new byte[RollerConstants.EIGHT_KB_IN_BYTES];
             int length;
-            out = response.getOutputStream();
             while ((length = resourceStream.read(buf)) > 0) {
                 out.write(buf, 0, length);
             }
