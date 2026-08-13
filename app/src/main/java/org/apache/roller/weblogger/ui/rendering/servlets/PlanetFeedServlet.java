@@ -79,170 +79,154 @@ public class PlanetFeedServlet extends HttpServlet {
 
         log.debug("Entering");
 
-        PlanetManager planet = WebloggerFactory.getWeblogger()
-                .getPlanetManager();
-
-        PlanetRequest planetRequest = null;
-        try {
-            planetRequest = new PlanetRequest(request);
-        } catch (Exception e) {
-            // some kind of error parsing the request
-            log.debug("error creating planet request", e);
+        PlanetRequest planetRequest = createPlanetRequest(request);
+        if (planetRequest == null) {
             response.sendError(HttpServletResponse.SC_NOT_FOUND);
             return;
         }
 
-        // figure planet last modified date
-        Date lastModified = planetCache.getLastModified();
-
-        // Respond with 304 Not Modified if it is not modified.
-        if (ModDateHeaderUtil.respondIfNotModified(request, response,
-                lastModified.getTime(), planetRequest.getDeviceType())) {
+        if (handleNotModifiedResponse(request, response, planetRequest)) {
             return;
         }
 
-        // set content type
+        setContentType(request, response);
+
+        HashMap<String, Object> model = createModel(request, planetRequest);
+
+        Renderer renderer = getRenderer();
+        if (renderer == null) {
+            response.sendError(HttpServletResponse.SC_NOT_FOUND);
+            return;
+        }
+
+        CachedContent rendererOutput = renderContent(model, renderer);
+
+        if (rendererOutput == null) {
+            response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+            return;
+        }
+
+        writeResponse(response, rendererOutput);
+
+        cacheContent(planetRequest, rendererOutput);
+    }
+
+    private PlanetRequest createPlanetRequest(HttpServletRequest request) {
+        try {
+            return new PlanetRequest(request);
+        } catch (Exception e) {
+            log.debug("error creating planet request", e);
+            return null;
+        }
+    }
+
+    private boolean handleNotModifiedResponse(HttpServletRequest request, HttpServletResponse response, PlanetRequest planetRequest) {
+        Date lastModified = planetCache.getLastModified();
+        return ModDateHeaderUtil.respondIfNotModified(request, response, lastModified.getTime(), planetRequest.getDeviceType());
+    }
+
+    private void setContentType(HttpServletRequest request, HttpServletResponse response) {
         String accepts = request.getHeader("Accept");
         String userAgent = request.getHeader("User-Agent");
-        if (accepts != null && userAgent != null
-                && accepts.contains("*/*")
-                && userAgent.startsWith("Mozilla")) {
-            // client is a browser and now that we offer styled feeds we want
-            // browsers to load the page rather than popping up the download
-            // dialog, so we provide a content-type that browsers will display
+        if (accepts != null && userAgent != null && accepts.contains("*/*") && userAgent.startsWith("Mozilla")) {
             response.setContentType("text/xml");
         } else {
             response.setContentType("application/rss+xml; charset=utf-8");
         }
+    }
 
-        // set last-modified date
-        ModDateHeaderUtil.setLastModifiedHeader(response,
-                lastModified.getTime(), planetRequest.getDeviceType());
-
-        // cached content checking
-        String cacheKey = PlanetCache.CACHE_ID + ":"
-                + this.generateKey(planetRequest);
-        CachedContent entry = (CachedContent) planetCache.get(cacheKey);
-        if (entry != null) {
-            response.setContentLength(entry.getContent().length);
-            response.getOutputStream().write(entry.getContent());
-            return;
-        }
-
-        // looks like we need to render content
+    private HashMap<String, Object> createModel(HttpServletRequest request, PlanetRequest planetRequest) {
+        PlanetManager planet = WebloggerFactory.getWeblogger().getPlanetManager();
         HashMap<String, Object> model = new HashMap<>();
-        try {
 
-            // populate the rendering model
+        try {
             if (request.getParameter("group") != null) {
                 Planet planetObject = planet.getWeblogger("default");
-                model.put(
-                        "group",
-                        planet.getGroup(planetObject,
-                                request.getParameter("group")));
+                model.put("group", planet.getGroup(planetObject, request.getParameter("group")));
             }
 
             model.put("planet", planet);
             model.put("date", new Date());
             model.put("utils", new UtilitiesModel());
-            model.put("lastModified", lastModified);
+            model.put("lastModified", planetCache.getLastModified());
 
-            model.put("siteName",
-                    PlanetRuntimeConfig.getProperty("planet.site.name"));
+            model.put("siteName", PlanetRuntimeConfig.getProperty("planet.site.name"));
+            model.put("siteDescription", PlanetRuntimeConfig.getProperty("planet.site.description"));
 
-            model.put("siteDescription",
-                    PlanetRuntimeConfig.getProperty("planet.site.description"));
-
-
-            if (StringUtils.isNotEmpty(WebloggerRuntimeConfig
-                    .getProperty("planet.site.absoluteurl"))) {
-                model.put("absoluteSite",
-                        PlanetRuntimeConfig.getProperty("planet.site.absoluteurl"));
+            if (StringUtils.isNotEmpty(WebloggerRuntimeConfig.getProperty("planet.site.absoluteurl"))) {
+                model.put("absoluteSite", PlanetRuntimeConfig.getProperty("planet.site.absoluteurl"));
             } else {
-                model.put("absoluteSite",
-                        WebloggerRuntimeConfig.getAbsoluteContextURL());
+                model.put("absoluteSite", WebloggerRuntimeConfig.getAbsoluteContextURL());
             }
 
-            model.put("feedStyle", WebloggerRuntimeConfig
-                    .getBooleanProperty("site.newsfeeds.styledFeeds"));
+            model.put("feedStyle", WebloggerRuntimeConfig.getBooleanProperty("site.newsfeeds.styledFeeds"));
 
-            int numEntries = WebloggerRuntimeConfig
-                    .getIntProperty("site.newsfeeds.defaultEntries");
-
-            int entryCount = numEntries;
-            String sCount = request.getParameter("count");
-            if (sCount != null) {
-                try {
-                    entryCount = Integer.parseInt(sCount);
-                } catch (NumberFormatException e) {
-                    log.warn("Improperly formatted count parameter");
-                }
-                if (entryCount > numEntries) {
-                    entryCount = numEntries;
-                }
-                if (entryCount < 0) {
-                    entryCount = 0;
-                }
-            }
+            int numEntries = WebloggerRuntimeConfig.getIntProperty("site.newsfeeds.defaultEntries");
+            int entryCount = getEntryCount(request, numEntries);
             model.put("entryCount", entryCount);
         } catch (Exception ex) {
             log.error("Error loading model objects for page", ex);
-
-            if (!response.isCommitted()) {
-                response.reset();
-            }
-            response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-            return;
+            throw new RuntimeException(ex);
         }
 
-        // lookup Renderer we are going to use
-        Renderer renderer = null;
+        return model;
+    }
+
+    private int getEntryCount(HttpServletRequest request, int numEntries) {
+        int entryCount = numEntries;
+        String sCount = request.getParameter("count");
+        if (sCount != null) {
+            try {
+                entryCount = Integer.parseInt(sCount);
+            } catch (NumberFormatException e) {
+                log.warn("Improperly formatted count parameter");
+            }
+            if (entryCount > numEntries) {
+                entryCount = numEntries;
+            }
+            if (entryCount < 0) {
+                entryCount = 0;
+            }
+        }
+        return entryCount;
+    }
+
+    private Renderer getRenderer() {
         try {
-            log.debug("Looking up renderer");
-            Template template = new StaticTemplate(
-                    "templates/planet/planetrss.vm", TemplateLanguage.VELOCITY);
-            renderer = RendererManager.getRenderer(template, DeviceType.mobile);
+            Template template = new StaticTemplate("templates/planet/planetrss.vm", TemplateLanguage.VELOCITY);
+            return RendererManager.getRenderer(template, DeviceType.mobile);
         } catch (Exception e) {
-            // nobody wants to render my content :(
             log.error("Couldn't find renderer for planet rss", e);
-
-            if (!response.isCommitted()) {
-                response.reset();
-            }
-            response.sendError(HttpServletResponse.SC_NOT_FOUND);
-            return;
+            return null;
         }
+    }
 
-        // render content
+    private CachedContent renderContent(HashMap<String, Object> model, Renderer renderer) {
         CachedContent rendererOutput = new CachedContent(RollerConstants.TWENTYFOUR_KB_IN_BYTES);
         try {
-            log.debug("Doing rendering");
             renderer.render(model, rendererOutput.getCachedWriter());
-
-            // flush rendered output and close
             rendererOutput.flush();
             rendererOutput.close();
         } catch (Exception e) {
-            // bummer, error during rendering
             log.error("Error during rendering for planet rss", e);
-
-            if (!response.isCommitted()) {
-                response.reset();
-            }
-            response.sendError(HttpServletResponse.SC_NOT_FOUND);
-            return;
+            return null;
         }
+        return rendererOutput;
+    }
 
-        // post rendering process
-        // flush rendered content to response
-        log.debug("Flushing response output");
-        response.setContentLength(rendererOutput.getContent().length);
-        response.getOutputStream().write(rendererOutput.getContent());
+    private void writeResponse(HttpServletResponse response, CachedContent rendererOutput) {
+        try {
+            response.setContentLength(rendererOutput.getContent().length);
+            response.getOutputStream().write(rendererOutput.getContent());
+        } catch (Exception e) {
+            log.error("Error writing response", e);
+            throw new RuntimeException(e);
+        }
+    }
 
-        // cache rendered content.
-        this.planetCache.put(cacheKey, rendererOutput);
-
-        log.debug("Exiting");
+    private void cacheContent(PlanetRequest planetRequest, CachedContent rendererOutput) {
+        String cacheKey = PlanetCache.CACHE_ID + ":" + generateKey(planetRequest);
+        planetCache.put(cacheKey, rendererOutput);
     }
 
     /**
