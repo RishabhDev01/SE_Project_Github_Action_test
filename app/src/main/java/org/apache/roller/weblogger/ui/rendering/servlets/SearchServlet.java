@@ -61,19 +61,15 @@ public class SearchServlet extends HttpServlet {
     private static final Log log = LogFactory.getLog(SearchServlet.class);
 
     // Development theme reloading
-    Boolean themeReload = false;
+    private Boolean themeReload;
 
     /**
      * Init method for this servlet
      */
     @Override
     public void init(ServletConfig servletConfig) throws ServletException {
-
         super.init(servletConfig);
-
         log.info("Initializing SearchServlet");
-
-        // Development theme reloading
         themeReload = WebloggerConfig.getBooleanProperty("themes.reload.mode");
     }
 
@@ -132,23 +128,7 @@ public class SearchServlet extends HttpServlet {
         }
 
         // lookup template to use for rendering
-        ThemeTemplate page = null;
-        try {
-            // try looking for a specific search page
-            page = weblog.getTheme().getTemplateByAction(ThemeTemplate.ComponentType.SEARCH);
-
-            // if not found then fall back on default page
-            if (page == null) {
-                page = weblog.getTheme().getDefaultTemplate();
-            }
-
-            // if still null then that's a problem
-            if (page == null) {
-                throw new WebloggerException("Could not lookup default page for weblog " + weblog.getHandle());
-            }
-        } catch (Exception e) {
-            log.error("Error getting default page for weblog " + weblog.getHandle(), e);
-        }
+        ThemeTemplate page = getTemplate(weblog);
 
         // set the content type
         response.setContentType("text/html; charset=utf-8");
@@ -247,4 +227,24 @@ public class SearchServlet extends HttpServlet {
         log.debug("Exiting");
     }
 
+    private ThemeTemplate getTemplate(Weblog weblog) {
+        ThemeTemplate page = null;
+        try {
+            // try looking for a specific search page
+            page = weblog.getTheme().getTemplateByAction(ThemeTemplate.ComponentType.SEARCH);
+
+            // if not found then fall back on default page
+            if (page == null) {
+                page = weblog.getTheme().getDefaultTemplate();
+            }
+
+            // if still null then that's a problem
+            if (page == null) {
+                throw new WebloggerException("Could not lookup default page for weblog " + weblog.getHandle());
+            }
+        } catch (Exception e) {
+            log.error("Error getting default page for weblog " + weblog.getHandle(), e);
+        }
+        return page;
+    }
 }
